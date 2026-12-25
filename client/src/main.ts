@@ -122,12 +122,19 @@ link.onClose = () => {
 function switches(): void {
   for (const id of ['sound', 'sound2']) $(id).textContent = `Âm thanh: ${sound.on ? 'bật' : 'tắt'}`;
   for (const id of ['touch', 'touch2']) $(id).textContent = `Phím ảo: ${$('pad').hidden ? 'tắt' : 'bật'}`;
+  for (const id of ['net1', 'net2']) $(id).textContent = `Ping và khung hình: ${$('net').hidden ? 'tắt' : 'bật'}`;
   document.body.classList.toggle('touching', !$('pad').hidden);
 }
 $('pad').hidden = (localStorage.getItem('tf-touch') ?? (matchMedia('(pointer: coarse)').matches ? '1' : '0')) !== '1';
 $('sound').onclick = $('sound2').onclick = () => {
   sound.wake();
   sound.toggle();
+  switches();
+};
+$('net').hidden = localStorage.getItem('tf-net') === '0';
+$('net1').onclick = $('net2').onclick = () => {
+  $('net').hidden = !$('net').hidden;
+  localStorage.setItem('tf-net', $('net').hidden ? '0' : '1');
   switches();
 };
 $('touch').onclick = $('touch2').onclick = () => {
@@ -354,15 +361,17 @@ function results(w: World, me: number): void {
 }
 
 // ---------- Vòng lặp ----------
-const timer = new THREE.Timer();
-timer.connect(document);
+let last = 0;
+let netAt = 0;
+let netFrames = 0;
 let acc = 0;
 let t = 0;
 let slow = 0;
 let frames = 0;
-renderer.setAnimationLoop(() => {
-  timer.update();
-  const dt = Math.min(Math.max(timer.getDelta(), 0), 0.1);
+renderer.setAnimationLoop((now) => {
+  // Dùng giờ của khung hình, không dùng giờ lúc hàm được gọi: lệch 1 ms cũng làm xe nhìn giật.
+  const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1);
+  last = now;
   t += dt;
   scenery.update(t);
   const w = link.world;
@@ -382,12 +391,18 @@ renderer.setAnimationLoop(() => {
     acc += dt;
     const i = pauseBox.open ? { btn: 0, steer: 0 } : input.read();
     for (; acc >= DT; acc -= DT) link.tick(i.btn, i.steer);
-    const now = link.world!;
-    view.update(now, link.drawn(acc / DT, dt), me, dt, camera, sun);
-    const c = now.cars[me]!;
+    const live = link.world!;
+    view.update(live, link.drawn(acc / DT, dt), me, dt, camera, sun);
+    const c = live.cars[me]!;
     sound.drive(speedOf(c), !!(c.btn & GAS), c.boosting > 0 || c.mini > 0, c.drift !== 0 && c.ground > 0, !c.dead);
-    hud(now, me);
-    results(now, me);
+    hud(live, me);
+    results(live, me);
+    netFrames++;
+    if (now - netAt > 500) {
+      $('net').textContent = `${Math.round((netFrames * 1000) / (now - netAt))} khung/giây · ping ${Math.round(link.ping)} ms`;
+      netAt = now;
+      netFrames = 0;
+    }
   } else if (shown) {
     const k = shown.root;
     k.rotation.y = pointAt(12).yaw + 0.35 + Math.sin(t * 0.4) * 0.5;

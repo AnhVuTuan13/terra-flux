@@ -22,6 +22,9 @@ export const TUNE = {
   brake: 38,
   reverse: 8,
   steer: 1.35,
+  /** Tay lái đi hết cỡ trong 1/steerIn giây; đầu xe bám theo tay lái với tốc độ yawIn. Thấp quá thì thấy trễ phím. */
+  steerIn: 22,
+  yawIn: 28,
   grip: 11,
   driftGrip: 2.6,
   driftTurn: 1.0,
@@ -177,7 +180,7 @@ function drive(w: World, slot: number, rank: number): void {
   let fx = Math.sin(c.yaw);
   let fz = Math.cos(c.yaw);
   const vf0 = c.vx * fx + c.vz * fz;
-  c.st += clamp(c.steer - c.st, -DT * 9, DT * 9);
+  c.st += clamp(c.steer - c.st, -DT * TUNE.steerIn, DT * TUNE.steerIn);
   c.flux = Math.min(MAX_FLUX, c.flux + (1.2 + rank * 0.8) * DT);
 
   // Móc kéo.
@@ -243,7 +246,7 @@ function drive(w: World, slot: number, rank: number): void {
     turn = Math.hypot(c.vx, c.vz) > 5 ? angle(vy - c.yaw) * 9 : 0;
     if (ANCHORS[c.hookId]!.kind === 'sky') turn = angle(pointAt(c.s).yaw - c.yaw) * 4;
   }
-  c.yawV += (turn - c.yawV) * Math.min(1, DT * 14);
+  c.yawV += (turn - c.yawV) * DT * TUNE.yawIn;
   c.yaw += c.yawV * DT;
 
   // Lực dọc và độ bám ngang.

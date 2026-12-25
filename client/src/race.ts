@@ -75,6 +75,7 @@ export class RaceView {
   private camYaw = 0;
   private camY = 0;
   private shake = 0;
+  private time = 0;
   private fov = 62;
   private fresh = true;
   private key = '';
@@ -306,7 +307,7 @@ export class RaceView {
       this.camYaw = want;
       this.camY = p.y;
     }
-    this.camYaw += angle(want - this.camYaw) * (1 - Math.exp(-dt * 7.5));
+    this.camYaw += angle(want - this.camYaw) * (1 - Math.exp(-dt * 13));
     if (!c.dead) this.camY += (p.y - this.camY) * (1 - Math.exp(-dt * 9));
     const push = c.boosting || c.mini > 0;
     this.fov += (60 + Math.min(1, v / 40) * 12 + (push ? 9 : 0) - this.fov) * (1 - Math.exp(-dt * 5));
@@ -317,10 +318,13 @@ export class RaceView {
       camera.updateProjectionMatrix();
     }
     this.shake = Math.max(0, this.shake - dt * 2.4);
-    const j = this.shake * this.shake * 0.5;
+    // Rung bằng sóng chứ không ngẫu nhiên từng khung, để màn 144 Hz không bị nhiễu.
+    this.time += dt;
+    const j = this.shake * this.shake * 0.22;
+    const q = this.time;
     const fx = Math.sin(this.camYaw);
     const fz = Math.cos(this.camYaw);
-    camera.position.set(p.x - fx * 6.6 + (Math.random() - 0.5) * j, this.camY + 3.5 + (Math.random() - 0.5) * j, p.z - fz * 6.6 + (Math.random() - 0.5) * j);
+    camera.position.set(p.x - fx * 6.6 + Math.sin(q * 61) * j, this.camY + 3.5 + Math.sin(q * 73 + 1) * j, p.z - fz * 6.6 + Math.sin(q * 67 + 2) * j);
     camera.lookAt(p.x + fx * 4, this.camY + 1.25, p.z + fz * 4);
   }
 
