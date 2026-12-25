@@ -1,0 +1,26 @@
+{
+  "name": "terra-flux",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "dev": "vite",
+    "start": "node server/main.ts",
+    "build": "vite build",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "three": "0.188.0",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/three": "0.188.0",
+    "@types/ws": "8.18.2",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

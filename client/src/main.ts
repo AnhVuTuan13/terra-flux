@@ -1,0 +1,418 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { DRIVER_IDS, MODES, teamOf, teamScores, type DriverId, type Mode } from '../../shared/net.ts';
+import { DT, GAS, hookTarget, LAPS, order, speedOf, TUNE, type World } from '../../shared/sim.ts';
+import { ANCHORS, along, GAP, inGap, LENGTH, pointAt } from '../../shared/track.ts';
+import { Sound } from './audio.ts';
+import { DRIVERS } from './drivers.ts';
+import { Input } from './input.ts';
+import { Kart } from './kart.ts';
+import { Link } from './link.ts';
+import { colorOf, RaceView, TEAM_COLORS } from './race.ts';
+import { buildScenery } from './scenery.ts';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+const css = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
+
+// ---------- Cảnh ----------
+const renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('c'), antialias: true, powerPreference: 'high-performance' });
+let ratio = Math.min(devicePixelRatio, 1.5);
+renderer.setPixelRatio(ratio);
+renderer.shadowMap.enabled = true;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 0.95;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fd6f7);
+scene.fog = new THREE.Fog(0xb9e6f7, 130, 430);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.5;
+const sun = new THREE.DirectionalLight(0xfff0d0, 2.7);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 130 });
+sun.shadow.normalBias = 0.05;
+scene.add(sun, sun.target);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 900);
+const scenery = buildScenery(scene);
+const sound = new Sound();
+const view = new RaceView(scene, scenery, sound);
+const link = new Link();
+const input = new Input($('pad'));
+
+function resize(): void {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- Màn hình chọn ----------
+let driver = (localStorage.getItem('tf-driver') as DriverId | null) ?? 'ech';
+if (!DRIVER_IDS.includes(driver)) driver = 'ech';
+const nameBox = $<HTMLInputElement>('name');
+nameBox.value = localStorage.getItem('tf-name') ?? '';
+nameBox.placeholder = 'Tay đua';
+let shown: Kart | null = null;
+function pick(id: DriverId): void {
+  driver = id;
+  localStorage.setItem('tf-driver', id);
+  for (const b of $('who').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.id === id));
+  shown?.root.removeFromParent();
+  shown = new Kart(id);
+  const p = pointAt(12);
+  shown.root.position.set(p.x, p.y, p.z);
+  scene.add(shown.root);
+}
+for (const id of DRIVER_IDS) {
+  const b = document.createElement('button');
+  b.textContent = DRIVERS[id].name;
+  b.dataset.id = id;
+  b.onclick = () => pick(id);
+  $('who').append(b);
+}
+pick(driver);
+
+type Screen = 'menu' | 'lobby' | 'race';
+function go(to: Screen): void {
+  document.body.dataset.screen = to;
+  $('menu').hidden = to !== 'menu';
+  $('lobby').hidden = to !== 'lobby';
+  $('hud').hidden = to !== 'race';
+  $('end').hidden = true;
+  if (shown) shown.root.visible = to !== 'race';
+  if (to !== 'race') {
+    view.show(false);
+    pauseBox.close();
+    sound.drive(0, false, false, false, false);
+  }
+}
+const pauseBox = $<HTMLDialogElement>('menu2');
+const note = (m: string): void => void ($('note').textContent = m);
+
+function enter(extra: { join?: string; practice?: boolean }): void {
+  sound.wake();
+  note('');
+  const name = nameBox.value.trim();
+  localStorage.setItem('tf-name', name);
+  link.open({ t: 'hello', name: name || 'Tay đua', driver, ...extra });
+}
+$('solo').onclick = () => enter({ practice: true });
+$('create').onclick = () => enter({});
+$<HTMLFormElement>('join').onsubmit = (e) => {
+  e.preventDefault();
+  const code = $<HTMLInputElement>('code').value.trim();
+  if (code.length === 4) enter({ join: code });
+  else note('Mã phòng gồm 4 chữ cái.');
+};
+function leave(): void {
+  link.close();
+  go('menu');
+}
+$('out').onclick = $('quit').onclick = $('equit').onclick = leave;
+link.onError = (m) => {
+  leave();
+  note(m);
+};
+link.onClose = () => {
+  go('menu');
+  note('Mất kết nối với máy chủ. Thử lại nhé.');
+};
+
+function switches(): void {
+  for (const id of ['sound', 'sound2']) $(id).textContent = `Âm thanh: ${sound.on ? 'bật' : 'tắt'}`;
+  for (const id of ['touch', 'touch2']) $(id).textContent = `Phím ảo: ${$('pad').hidden ? 'tắt' : 'bật'}`;
+  document.body.classList.toggle('touching', !$('pad').hidden);
+}
+$('pad').hidden = (localStorage.getItem('tf-touch') ?? (matchMedia('(pointer: coarse)').matches ? '1' : '0')) !== '1';
+$('sound').onclick = $('sound2').onclick = () => {
+  sound.wake();
+  sound.toggle();
+  switches();
+};
+$('touch').onclick = $('touch2').onclick = () => {
+  $('pad').hidden = !$('pad').hidden;
+  localStorage.setItem('tf-touch', $('pad').hidden ? '0' : '1');
+  switches();
+};
+switches();
+input.onPause = () => {
+  if (document.body.dataset.screen !== 'race' || !$('end').hidden) return;
+  if (pauseBox.open) pauseBox.close();
+  else pauseBox.showModal();
+};
+$('pause').onclick = () => input.onPause();
+$('go').onclick = () => pauseBox.close();
+$('again').onclick = $('start').onclick = () => link.say({ t: 'start' });
+$('tolobby').onclick = () => link.say({ t: 'lobby' });
+
+// ---------- Phòng chờ ----------
+for (const [m, v] of Object.entries(MODES)) {
+  const b = document.createElement('button');
+  b.textContent = v.label;
+  b.dataset.m = m;
+  b.onclick = () => link.say({ t: 'mode', mode: m as Mode });
+  $('modes').append(b);
+}
+link.onRoom = () => {
+  const r = link.room!;
+  if (r.racing) {
+    if (!link.world) begin = true;
+    return;
+  }
+  if (document.body.dataset.screen !== 'lobby') go('lobby');
+  const host = r.you === r.host;
+  const people = r.seats.filter((s) => !s.bot).length;
+  $('lcode').textContent = r.code;
+  $('lhint').textContent = `${people} người trong phòng. Gửi mã cho bạn bè để cùng vào; chỗ trống do máy lái. ${host ? '' : 'Đợi chủ phòng bắt đầu.'}`;
+  for (const b of $('modes').children as HTMLCollectionOf<HTMLButtonElement>) {
+    b.setAttribute('aria-pressed', String(b.dataset.m === r.mode));
+    b.disabled = !host || people > MODES[b.dataset.m as Mode].cars;
+  }
+  $('start').hidden = !host;
+  const teams = new Map<number, HTMLElement>();
+  r.seats.forEach((s, i) => {
+    const t = teamOf(r.mode, i);
+    const key = r.mode === 'solo' ? i % 2 : t;
+    let box = teams.get(key);
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'team';
+      box.style.setProperty('--t', r.mode === 'solo' ? '#9fb4c2' : css(TEAM_COLORS[t]!));
+      teams.set(key, box);
+    }
+    const b = document.createElement('button');
+    b.className = `seat${i === r.you ? ' me' : ''}`;
+    b.style.setProperty('--t', css(colorOf(r, i, t)));
+    const dot = document.createElement('i');
+    const who = document.createElement('small');
+    who.textContent = i === r.you ? 'bạn' : s.bot ? 'trống, bấm để ngồi' : DRIVERS[s.driver].name;
+    b.append(dot, s.bot ? 'Máy' : s.name, who);
+    b.disabled = !s.bot;
+    b.onclick = () => link.say({ t: 'seat', slot: i });
+    box.append(b);
+  });
+  $('seats').replaceChildren(...teams.values());
+};
+
+// ---------- Bản đồ nhỏ ----------
+const map = $<HTMLCanvasElement>('map').getContext('2d')!;
+const pts = Array.from({ length: Math.ceil(LENGTH / 4) }, (_, i) => ({ ...pointAt(i * 4), hole: inGap(i * 4) }));
+const box = { x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)), z0: Math.min(...pts.map((p) => p.z)), z1: Math.max(...pts.map((p) => p.z)) };
+const scale = Math.min(180 / (box.x1 - box.x0), 280 / (box.z1 - box.z0));
+// Trục x ngược để phải trên bản đồ là phải khi nhìn từ trên xuống.
+const px = (x: number): number => 100 - (x - (box.x0 + box.x1) / 2) * scale;
+const pz = (z: number): number => 150 - (z - (box.z0 + box.z1) / 2) * scale;
+function drawMap(w: World, me: number): void {
+  map.clearRect(0, 0, 200, 300);
+  for (const [width, color] of [[17, '#17324acc'], [11, '#ffffff']] as const) {
+    map.lineWidth = width;
+    map.strokeStyle = color;
+    map.lineCap = map.lineJoin = 'round';
+    map.beginPath();
+    let pen = false;
+    for (const p of [...pts, pts[0]!]) {
+      if (p.hole) pen = false;
+      else if (pen) map.lineTo(px(p.x), pz(p.z));
+      else {
+        map.moveTo(px(p.x), pz(p.z));
+        pen = true;
+      }
+    }
+    map.stroke();
+  }
+  const dots = w.cars.map((c, i) => ({ c, i })).sort((a, b) => Number(a.i === me) - Number(b.i === me));
+  for (const { c, i } of dots) {
+    map.beginPath();
+    map.arc(px(c.x), pz(c.z), i === me ? 10 : 7, 0, 7);
+    map.fillStyle = css(colorOf(link.room!, i, c.team));
+    map.fill();
+    map.lineWidth = 3;
+    map.strokeStyle = i === me ? '#17212e' : '#17324a';
+    map.stroke();
+  }
+}
+
+// ---------- Trong trận ----------
+let begin = false;
+let lastCount = 9;
+let lastLap = 0;
+let ended = false;
+const time = (ticks: number): string => {
+  const s = ticks / 60;
+  return `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}`;
+};
+let flash = { text: '', bad: false, until: 0 };
+const say = (text: string, bad = false, ms = 1300): void => void (flash = { text, bad, until: performance.now() + ms });
+
+function hud(w: World, me: number): void {
+  const c = w.cars[me]!;
+  const o = order(w);
+  $('rank').children[0]!.textContent = String(o.indexOf(me) + 1);
+  $('rank').children[1]!.textContent = `/${w.cars.length}`;
+  const lap = Math.min(LAPS, Math.max(1, Math.floor(c.prog / LENGTH) + 1));
+  $('lap').textContent = `Vòng ${lap}/${LAPS}`;
+  if (lap > lastLap && lastLap) {
+    sound.lap();
+    say(lap === LAPS ? 'Vòng cuối!' : `Vòng ${lap}`);
+  }
+  lastLap = lap;
+  $('speed').children[0]!.textContent = String(Math.round(Math.abs(speedOf(c)) * 3.6));
+  const bar = document.querySelector<HTMLElement>('.bar i')!;
+  bar.style.transform = `scaleX(${c.flux / 100})`;
+  $('flux').classList.toggle('use', c.boosting > 0);
+
+  const left = Math.ceil((w.go - w.tick) / 60);
+  $('count').textContent = left > 3 ? '' : left > 0 ? String(left) : w.tick - w.go < 50 ? 'Chạy!' : '';
+  if (left !== lastCount && left <= 3 && left >= 0 && lastCount > left) sound.count(left === 0);
+  lastCount = left;
+
+  const t = c.hook || w.tick < w.go ? null : hookTarget(w, me);
+  const toGap = along(GAP.from, c.s);
+  const touch = !$('pad').hidden;
+  let hint = '';
+  if (c.done) hint = '';
+  else if (t) hint = `${touch ? 'Móc' : 'E'}: ${t.hook === 1 ? (ANCHORS[t.id]!.kind === 'sky' ? 'móc bóng bay qua vực' : 'móc bóng ôm cua') : 'cướp đà xe trước'}`;
+  else if (c.hook === 1) hint = 'Giữ để đu';
+  else if (c.flux >= TUNE.wallCost && c.flux > 60) hint = `${touch ? 'Tốc' : 'Shift'}: tăng tốc, ${touch ? 'Gờ' : 'Q'}: dựng gờ chắn`;
+  $('hint').textContent = hint;
+
+  let text = '';
+  let bad = false;
+  const danger = RaceView.danger(w, me);
+  const away = Math.cos(c.yaw - pointAt(c.s).yaw) < -0.3;
+  if (performance.now() < flash.until) ({ text, bad } = flash);
+  else if (away && !c.done) [text, bad] = ['Sai chiều!', true];
+  else if (w.cars.some((q) => q.hook === 2 && q.hookId === me && q.team !== c.team)) [text, bad] = ['Bạn đang bị móc!', true];
+  else if (danger !== null) [text, bad] = [`Gờ chắn phía trước ${Math.round(danger)} m`, true];
+  else if (toGap > 0 && toGap < 80 && !c.hook) text = 'Vực phía trước: tăng tốc hoặc móc bóng';
+  $('msg').textContent = text;
+  $('msg').classList.toggle('bad', bad);
+
+  if (w.tick % 12 === 0) {
+    $('board').replaceChildren(...o.map((i, r) => row(i, `${r + 1}`, me)));
+  }
+  drawMap(w, me);
+}
+
+function row(i: number, head: string, me: number, tail = ''): HTMLLIElement {
+  const li = document.createElement('li');
+  const room = link.room!;
+  li.className = i === me ? 'me' : '';
+  li.style.setProperty('--t', css(colorOf(room, i, teamOf(room.mode, i))));
+  const b = document.createElement('b');
+  b.textContent = head;
+  li.append(b, document.createElement('i'), room.seats[i]!.name);
+  if (tail) {
+    const s = document.createElement('span');
+    s.textContent = tail;
+    li.append(s);
+  }
+  return li;
+}
+
+let endKey = '';
+function results(w: World, me: number): void {
+  const c = w.cars[me]!;
+  if (!c.done) return;
+  if (!ended) {
+    ended = true;
+    sound.finish();
+    pauseBox.close();
+    say('Về đích!', false, 1800);
+  }
+  if (w.tick - c.done < 110) return;
+  const o = order(w);
+  const room = link.room!;
+  const key = `${o.join()}|${w.cars.map((q) => q.done).join()}|${room.host}`;
+  if (key === endKey) return;
+  endKey = key;
+  $('end').hidden = false;
+  const teams = w.cars.map((q) => q.team);
+  const solo = room.mode === 'solo';
+  const sums = solo ? [] : teamScores(o, teams);
+  const place = o.indexOf(me) + 1;
+  const all = w.cars.every((q) => q.done);
+  $('etitle').textContent = solo ? (place === 1 ? 'Bạn thắng!' : `Bạn về thứ ${place}`) : all ? (sums[0]!.team === c.team ? 'Đội bạn thắng!' : 'Đội bạn thua') : `Bạn về thứ ${place}`;
+  $('eteams').replaceChildren(
+    ...sums.map((s) => {
+      const d = document.createElement('div');
+      d.style.setProperty('--t', css(TEAM_COLORS[s.team]!));
+      const n = document.createElement('span');
+      n.textContent = `${s.points} điểm`;
+      d.append(document.createElement('i'), s.team === c.team ? 'Đội bạn' : `Đội ${s.team + 1}`, n);
+      return d;
+    }),
+  );
+  $('elist').replaceChildren(...o.map((i, r) => row(i, `${r + 1}`, me, w.cars[i]!.done ? time(w.cars[i]!.done - w.go) : 'đang chạy')));
+  const host = room.you === room.host;
+  const people = room.seats.every((s, i) => s.bot || w.cars[i]!.done);
+  $('again').hidden = !host;
+  $('tolobby').hidden = !host || !room.code;
+  $<HTMLButtonElement>('again').disabled = $<HTMLButtonElement>('tolobby').disabled = !people;
+  $('ewait').textContent = !people ? 'Đợi mọi người về đích.' : host ? '' : 'Đợi chủ phòng bắt đầu trận mới.';
+}
+
+// ---------- Vòng lặp ----------
+const timer = new THREE.Timer();
+timer.connect(document);
+let acc = 0;
+let t = 0;
+let slow = 0;
+let frames = 0;
+renderer.setAnimationLoop(() => {
+  timer.update();
+  const dt = Math.min(Math.max(timer.getDelta(), 0), 0.1);
+  t += dt;
+  scenery.update(t);
+  const w = link.world;
+  const me = link.room?.you ?? 0;
+  if (w && link.room?.racing) {
+    if (begin) {
+      begin = false;
+      ended = false;
+      endKey = '';
+      lastCount = 9;
+      lastLap = 0;
+      acc = 0;
+      flash.until = 0;
+      go('race');
+      view.setup(link.room, w);
+    }
+    acc += dt;
+    const i = pauseBox.open ? { btn: 0, steer: 0 } : input.read();
+    for (; acc >= DT; acc -= DT) link.tick(i.btn, i.steer);
+    const now = link.world!;
+    view.update(now, link.drawn(acc / DT, dt), me, dt, camera, sun);
+    const c = now.cars[me]!;
+    sound.drive(speedOf(c), !!(c.btn & GAS), c.boosting > 0 || c.mini > 0, c.drift !== 0 && c.ground > 0, !c.dead);
+    hud(now, me);
+    results(now, me);
+  } else if (shown) {
+    const k = shown.root;
+    k.rotation.y = pointAt(12).yaw + 0.35 + Math.sin(t * 0.4) * 0.5;
+    shown.update(dt, { steer: Math.sin(t * 0.9) * 0.5, speed: 4, drift: 0, boost: false });
+    const wide = innerWidth > 760;
+    const p = k.position;
+    camera.fov = 40;
+    camera.position.set(p.x + 0.3, p.y + 2.1, p.z + (wide ? 8.2 : 9));
+    camera.lookAt(p.x, p.y + (wide ? 1.25 : -0.6), p.z);
+    // Đẩy xe sang phải để bảng không che.
+    camera.clearViewOffset();
+    if (wide && !$('menu').hidden) camera.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.17, 0, innerWidth, innerHeight);
+    sun.position.set(p.x + 14, p.y + 30, p.z + 24);
+    sun.target.position.copy(p);
+  }
+  if (w && link.room?.racing && camera.view?.enabled) camera.clearViewOffset();
+  renderer.render(scene, camera);
+  // Máy yếu: khung hình chậm kéo dài thì giảm độ nét, tối đa hai nấc.
+  slow = dt > 1 / 42 ? slow + 1 : Math.max(0, slow - 2);
+  if (slow > 120 && ratio > 0.75) {
+    ratio = Math.max(0.75, ratio * 0.75);
+    renderer.setPixelRatio(ratio);
+    resize();
+    slow = 0;
+  }
+  if (++frames === 40) document.body.dataset.ready = '1';
+});
+Object.assign(window, { tf: { link, renderer, camera, view, sound } });

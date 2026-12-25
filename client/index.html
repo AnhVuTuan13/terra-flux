@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>TERRA-FLUX</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%23ffc414'/><circle cx='8' cy='8' r='3' fill='%2317324a'/></svg>">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body data-screen="menu">
+<canvas id="c"></canvas>
+
+<main id="menu" class="panel">
+  <h1>TERRA-FLUX</h1>
+  <label>Tên của bạn <input id="name" maxlength="14" autocomplete="off"></label>
+  <div class="field">
+    <span id="who-l">Chọn tay đua</span>
+    <div id="who" class="row" role="group" aria-labelledby="who-l"></div>
+  </div>
+  <button id="solo" class="big">Đua ngay</button>
+  <div class="row">
+    <button id="create">Tạo phòng</button>
+    <form id="join" class="row"><input id="code" maxlength="4" placeholder="Mã phòng" aria-label="Mã phòng" autocomplete="off"><button>Vào phòng</button></form>
+  </div>
+  <p id="note" role="status"></p>
+  <details>
+    <summary>Cách chơi</summary>
+    <ul class="keys">
+      <li><b>↑ ↓ ← →</b> hoặc <b>W A S D</b> lái</li>
+      <li><b>Cách</b> giữ khi cua để drift, nạp Flux</li>
+      <li><b>Shift</b> tăng tốc, tốn Flux</li>
+      <li><b>E</b> giữ để móc bóng bay hoặc xe trước</li>
+      <li><b>Q</b> dựng gờ chắn sau xe, tốn 30 Flux</li>
+    </ul>
+    <p>Qua vực phải tăng tốc hoặc móc bóng hồng.</p>
+  </details>
+  <div class="row small"><button id="sound"></button><button id="touch"></button></div>
+</main>
+
+<main id="lobby" class="panel" hidden>
+  <h2>Phòng <output id="lcode"></output></h2>
+  <p id="lhint"></p>
+  <div id="modes" class="row" role="group" aria-label="Kiểu chơi"></div>
+  <div id="seats"></div>
+  <div class="row"><button id="start" class="big">Bắt đầu đua</button><button id="out">Rời phòng</button></div>
+</main>
+
+<section id="hud" hidden>
+  <div id="rank"><b></b><span></span></div>
+  <div id="lap"></div>
+  <ol id="board"></ol>
+  <canvas id="map" width="200" height="300"></canvas>
+  <div id="speed"><b></b> km/h</div>
+  <div id="msg" role="status"></div>
+  <div id="count"></div>
+  <div id="flux"><div id="hint"></div><div class="bar"><i></i><u></u></div><span>FLUX</span></div>
+  <button id="pause" aria-label="Tạm dừng">II</button>
+  <div id="pad" hidden>
+    <div class="steer"><i></i></div>
+    <div class="btns">
+      <button data-b="32">Gờ</button><button data-b="16">Móc</button>
+      <button data-b="8">Tốc</button><button data-b="4">Drift</button>
+      <button data-b="2">Phanh</button>
+    </div>
+  </div>
+</section>
+
+<dialog id="menu2">
+  <h2>Cài đặt</h2>
+  <button id="go">Đua tiếp</button>
+  <button id="sound2"></button>
+  <button id="touch2"></button>
+  <button id="quit">Rời trận</button>
+</dialog>
+
+<section id="end" class="panel" hidden>
+  <h2 id="etitle"></h2>
+  <div id="eteams"></div>
+  <ol id="elist"></ol>
+  <p id="ewait"></p>
+  <div class="row"><button id="again" class="big">Đua lại</button><button id="tolobby">Về phòng chờ</button><button id="equit">Rời trận</button></div>
+</section>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

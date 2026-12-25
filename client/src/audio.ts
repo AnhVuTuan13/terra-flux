@@ -1,0 +1,129 @@
+/** Mọi âm thanh tổng hợp bằng Web Audio, không dùng file. */
+export class Sound {
+  on = localStorage.getItem('tf-sound') !== '0';
+  private ctx: AudioContext | null = null;
+  private out!: GainNode;
+  private noise!: AudioBuffer;
+  private engine: { a: OscillatorNode; b: OscillatorNode; f: BiquadFilterNode; g: GainNode } | null = null;
+  private skid: GainNode | null = null;
+
+  /** Gọi từ cú bấm đầu tiên; trình duyệt chặn âm thanh trước đó. */
+  wake(): void {
+    if (!this.ctx) {
+      const x = new AudioContext();
+      this.ctx = x;
+      this.out = x.createGain();
+      this.out.gain.value = this.on ? 0.5 : 0;
+      const comp = x.createDynamicsCompressor();
+      this.out.connect(comp).connect(x.destination);
+      this.noise = x.createBuffer(1, x.sampleRate, x.sampleRate);
+      const d = this.noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const f = x.createBiquadFilter();
+      f.type = 'lowpass';
+      const g = x.createGain();
+      g.gain.value = 0;
+      const a = x.createOscillator();
+      const b = x.createOscillator();
+      a.type = 'sawtooth';
+      b.type = 'square';
+      a.connect(f);
+      b.connect(f);
+      f.connect(g).connect(this.out);
+      a.start();
+      b.start();
+      this.engine = { a, b, f, g };
+      const s = x.createBufferSource();
+      s.buffer = this.noise;
+      s.loop = true;
+      const bp = x.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1500;
+      bp.Q.value = 2.5;
+      this.skid = x.createGain();
+      this.skid.gain.value = 0;
+      s.connect(bp).connect(this.skid).connect(this.out);
+      s.start();
+    }
+    void this.ctx.resume();
+  }
+
+  toggle(): void {
+    this.on = !this.on;
+    localStorage.setItem('tf-sound', this.on ? '1' : '0');
+    if (this.ctx) this.out.gain.value = this.on ? 0.5 : 0;
+  }
+
+  drive(speed: number, gas: boolean, boost: boolean, drift: boolean, run: boolean): void {
+    if (!this.ctx || !this.engine) return;
+    const t = this.ctx.currentTime;
+    // Giả ba số: tiếng máy lên rồi tụt mỗi khi sang số.
+    const v = Math.max(0, speed) / 14;
+    const rev = 0.35 + (v % 1) * 0.55 + Math.min(2, Math.floor(v)) * 0.14;
+    const hz = 48 + rev * 92 + (boost ? 34 : 0);
+    this.engine.a.frequency.setTargetAtTime(hz, t, 0.05);
+    this.engine.b.frequency.setTargetAtTime(hz * 0.5, t, 0.05);
+    this.engine.f.frequency.setTargetAtTime(340 + rev * 700 + (boost ? 900 : 0), t, 0.06);
+    this.engine.g.gain.setTargetAtTime(run ? (gas ? 0.13 : 0.075) : 0, t, 0.08);
+    this.skid!.gain.setTargetAtTime(run && drift ? 0.16 : 0, t, 0.05);
+  }
+
+  private tone(from: number, to: number, len: number, vol: number, type: OscillatorType = 'sine', wait = 0): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + wait;
+    const o = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(from, t);
+    o.frequency.exponentialRampToValueAtTime(to, t + len);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(g).connect(this.out);
+    o.start(t);
+    o.stop(t + len);
+  }
+  private hiss(freq: number, to: number, len: number, vol: number): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const s = this.ctx.createBufferSource();
+    s.buffer = this.noise;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(freq, t);
+    f.frequency.exponentialRampToValueAtTime(to, t + len);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    s.connect(f).connect(g).connect(this.out);
+    s.start(t);
+    s.stop(t + len);
+  }
+  bump(k: number): void {
+    if (k <= 0) return;
+    this.tone(190, 60, 0.16, 0.5 * k, 'triangle');
+    this.hiss(900, 300, 0.12, 0.5 * k);
+  }
+  hook(k: number): void {
+    if (k > 0) this.tone(300, 1250, 0.13, 0.22 * k, 'square');
+  }
+  rumble(k: number): void {
+    if (k <= 0) return;
+    this.tone(95, 38, 0.4, 0.5 * k, 'triangle');
+    this.hiss(260, 120, 0.4, 0.6 * k);
+  }
+  splash(): void {
+    this.hiss(500, 2600, 0.5, 0.6);
+  }
+  whoosh(): void {
+    this.hiss(500, 3000, 0.35, 0.4);
+  }
+  count(last: boolean): void {
+    this.tone(last ? 880 : 440, last ? 880 : 440, last ? 0.5 : 0.18, 0.3, 'square');
+  }
+  lap(): void {
+    [523, 659, 784].forEach((f, i) => this.tone(f, f, 0.16, 0.25, 'triangle', i * 0.09));
+  }
+  finish(): void {
+    [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, f, 0.24, 0.3, 'triangle', i * 0.13));
+  }
+}

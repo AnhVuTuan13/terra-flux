@@ -1,0 +1,85 @@
+import * as THREE from 'three';
+
+interface Puff {
+  p: THREE.Vector3;
+  v: THREE.Vector3;
+  age: number;
+  life: number;
+  size: number;
+  grow: number;
+}
+const MAX_PUFFS = 260;
+const MAX_SKIDS = 700;
+const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
+
+/** Khói bụi tròn kiểu hoạt hình và vết bánh xe. */
+export class Fx {
+  private readonly puffs: (Puff | null)[] = Array.from({ length: MAX_PUFFS }, () => null);
+  private readonly mesh: THREE.InstancedMesh;
+  private readonly skids: THREE.InstancedMesh;
+  private next = 0;
+  private skid = 0;
+  private readonly m = new THREE.Matrix4();
+  private readonly c = new THREE.Color();
+
+  constructor(scene: THREE.Scene) {
+    this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 1, emissive: 0xffffff, emissiveIntensity: 0.08 }), MAX_PUFFS);
+    this.skids = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(0.26, 0.75).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x2b2d3c, transparent: true, opacity: 0.45, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+      MAX_SKIDS,
+    );
+    for (const [m, n] of [[this.mesh, MAX_PUFFS], [this.skids, MAX_SKIDS]] as const) {
+      m.frustumCulled = false;
+      for (let i = 0; i < n; i++) m.setMatrixAt(i, HIDE);
+      scene.add(m);
+    }
+    for (let i = 0; i < MAX_PUFFS; i++) this.mesh.setColorAt(i, this.c.set(0xffffff));
+  }
+
+  puff(at: THREE.Vector3, v: THREE.Vector3, color: number, size: number, life = 0.5, grow = 1.6): void {
+    const i = this.next++ % MAX_PUFFS;
+    this.puffs[i] = { p: at.clone(), v: v.clone(), age: 0, life, size, grow };
+    this.mesh.setColorAt(i, this.c.set(color));
+    this.mesh.instanceColor!.needsUpdate = true;
+  }
+
+  burst(at: THREE.Vector3, color: number, n: number, speed: number, size: number): void {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.283;
+      const v = new THREE.Vector3(Math.cos(a) * speed * Math.random(), speed * (0.3 + Math.random() * 0.7), Math.sin(a) * speed * Math.random());
+      this.puff(at, v, color, size * (0.6 + Math.random() * 0.7), 0.35 + Math.random() * 0.35, 0.8);
+    }
+  }
+
+  mark(x: number, y: number, z: number, yaw: number): void {
+    this.m.makeRotationY(yaw).setPosition(x, y + 0.03, z);
+    this.skids.setMatrixAt(this.skid++ % MAX_SKIDS, this.m);
+    this.skids.instanceMatrix.needsUpdate = true;
+  }
+
+  clear(): void {
+    this.puffs.fill(null);
+    for (let i = 0; i < MAX_SKIDS; i++) this.skids.setMatrixAt(i, HIDE);
+    this.skids.instanceMatrix.needsUpdate = true;
+  }
+
+  update(dt: number): void {
+    this.puffs.forEach((q, i) => {
+      if (!q) return;
+      q.age += dt;
+      const k = q.age / q.life;
+      if (k >= 1) {
+        this.puffs[i] = null;
+        this.mesh.setMatrixAt(i, HIDE);
+        return;
+      }
+      q.p.addScaledVector(q.v, dt);
+      q.v.multiplyScalar(Math.exp(-3 * dt));
+      const r = q.size * (0.5 + q.grow * k) * (k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4);
+      this.m.makeScale(r, r, r).setPosition(q.p);
+      this.mesh.setMatrixAt(i, this.m);
+    });
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}

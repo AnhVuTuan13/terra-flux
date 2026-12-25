@@ -1,0 +1,86 @@
+import type { Car, Wall, World } from './sim.ts';
+
+export const MAX_CARS = 8;
+export type Mode = 'solo' | 'duo' | 'trio' | 'quad';
+/** size: số người mỗi đội; cars: số xe trong trận. */
+export const MODES: Record<Mode, { label: string; size: number; cars: number }> = {
+  solo: { label: 'Đơn lẻ', size: 1, cars: 8 },
+  duo: { label: 'Đội 2', size: 2, cars: 8 },
+  trio: { label: 'Đội 3', size: 3, cars: 6 },
+  quad: { label: 'Đội 4', size: 4, cars: 8 },
+};
+export const teamOf = (mode: Mode, slot: number): number => Math.floor(slot / MODES[mode].size);
+
+export const DRIVER_IDS = ['ech', 'cao', 'tete', 'noc'] as const;
+export type DriverId = (typeof DRIVER_IDS)[number];
+
+export interface Seat {
+  name: string;
+  driver: DriverId;
+  bot: boolean;
+}
+export interface RoomInfo {
+  code: string;
+  mode: Mode;
+  seats: Seat[];
+  /** Chỗ của người nhận tin. */
+  you: number;
+  host: number;
+  racing: boolean;
+  /** Số thứ tự trận; đổi là trận mới. */
+  race: number;
+}
+
+export type ClientMsg =
+  | { t: 'hello'; name: string; driver: DriverId; join?: string; practice?: boolean }
+  | { t: 'mode'; mode: Mode }
+  | { t: 'seat'; slot: number }
+  | { t: 'start' }
+  | { t: 'lobby' }
+  | { t: 'leave' }
+  | { t: 'i'; q: number; b: number; s: number }
+  | { t: 'ping'; c: number };
+
+export type ServerMsg =
+  | { t: 'room'; room: RoomInfo }
+  | { t: 'w'; a: number; w: Packed }
+  | { t: 'pong'; c: number }
+  | { t: 'err'; m: string };
+
+const CAR_KEYS = [
+  'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'yawV', 's', 'd', 'prog', 'flux', 'steer', 'btn', 'prev', 'st', 'drift', 'driftT', 'mini',
+  'hook', 'hookId', 'hookL', 'hookT', 'hookCd', 'wallCd', 'bumpAt', 'bump', 'dead', 'ground', 'done', 'slip', 'boosting', 'team',
+] as const satisfies readonly (keyof Car)[];
+const WALL_KEYS = ['id', 's', 'd', 'born', 'slot', 'team'] as const satisfies readonly (keyof Wall)[];
+
+export interface Packed {
+  k: number;
+  g: number;
+  n: number;
+  c: number[][];
+  b: number[][];
+}
+const round = (v: number): number => Math.round(v * 1000) / 1000;
+export const pack = (w: World): Packed => ({
+  k: w.tick,
+  g: w.go,
+  n: w.nextWall,
+  c: w.cars.map((c) => CAR_KEYS.map((k) => round(c[k]))),
+  b: w.walls.map((b) => WALL_KEYS.map((k) => round(b[k]))),
+});
+const read = <T>(keys: readonly (keyof T)[], v: number[]): T => Object.fromEntries(keys.map((k, i) => [k, v[i]])) as T;
+export const unpack = (p: Packed): World => ({
+  tick: p.k,
+  go: p.g,
+  nextWall: p.n,
+  cars: p.c.map((v) => read<Car>(CAR_KEYS, v)),
+  walls: p.b.map((v) => read<Wall>(WALL_KEYS, v)),
+});
+
+const PLACE_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
+/** Điểm từng đội theo thứ hạng của các xe, đội cao điểm đứng trước; bằng điểm thì đội có xe về trước thắng. */
+export function teamScores(ranking: number[], teams: number[]): { team: number; points: number }[] {
+  const sum = new Map<number, number>();
+  ranking.forEach((slot, r) => sum.set(teams[slot]!, (sum.get(teams[slot]!) ?? 0) + PLACE_POINTS[r]!));
+  return [...sum].map(([team, points]) => ({ team, points })).sort((a, b) => b.points - a.points);
+}
