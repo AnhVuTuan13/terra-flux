@@ -280,6 +280,12 @@ export class RaceView {
     r.moodAge = 0;
   }
 
+  /** Chuyển camera sang xe khác: nhảy thẳng tới, không lướt qua. */
+  cut(): void {
+    this.fresh = true;
+    this.front = 0;
+  }
+
   show(on: boolean): void {
     for (const r of this.rigs) {
       r.kart.root.visible = on;

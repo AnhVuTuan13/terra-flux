@@ -52,9 +52,12 @@ export interface RoomInfo {
   mode: Mode;
   /** Phòng chờ: mọi chỗ ngồi. Trong trận: chỉ các xe đang đua, cùng thứ tự với xe trong World. */
   seats: Seat[];
-  /** Vị trí của người nhận tin trong seats. */
+  /** Vị trí của người nhận tin trong seats; -1 là vào muộn, đang ngồi xem. */
   you: number;
+  /** Bằng you thì người nhận tin là chủ phòng; -2 là chủ phòng đang ngồi xem. */
   host: number;
+  /** Tên những người đang ngồi xem trận này. */
+  watch: string[];
   racing: boolean;
   /** Số thứ tự trận; đổi là trận mới. */
   race: number;

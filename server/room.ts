@@ -7,7 +7,7 @@ export interface Player extends Look {
   send(msg: ServerMsg): void;
   name: string;
   slot: number;
-  /** Thứ tự xe trong trận đang chạy. */
+  /** Thứ tự xe trong trận đang chạy; -1 là vào muộn, ngồi xem tới trận sau. */
   car: number;
   queue: { q: number; b: number; s: number }[];
   ack: number;
@@ -123,6 +123,7 @@ export class Room {
     // Người đầu tiên quay lại phòng trống thì tính giờ chờ mới.
     if (!this.players.length) this.since = performance.now();
     this.sit(p, this.free());
+    p.car = -1;
     this.players.push(p);
     if (this.opt.practice) this.start();
     else this.tell();
@@ -132,13 +133,17 @@ export class Room {
     const i = this.players.indexOf(p);
     if (i < 0) return;
     this.players.splice(i, 1);
-    if (this.world) {
+    if (this.world && p.car >= 0) {
       // Hết giờ thì hạng đã chốt, rời phòng không làm đổi kết quả nữa.
       if (!timeUp(this.world)) retire(this.world.cars[p.car]!);
       this.grid[p.car]!.kind = 'none';
       this.grid[p.car]!.away = false;
     }
-    if (this.players.length) return this.tell();
+    if (this.players.length) {
+      // Người đua đi hết, chỉ còn người xem: về phòng chờ.
+      if (!this.racers.length) this.lobby();
+      return this.tell();
+    }
     this.world = null;
     this.since = performance.now();
   }
@@ -163,7 +168,7 @@ export class Room {
     return p;
   }
   private mark(p: Player): void {
-    if (this.world) this.grid[p.car]!.away = p.away > 0;
+    if (this.world && p.car >= 0) this.grid[p.car]!.away = p.away > 0;
     this.tell();
   }
 
@@ -172,6 +177,11 @@ export class Room {
     const hold = this.opt.practice ? this.opt.emptyMs : this.world ? this.opt.raceHoldMs : this.opt.lobbyHoldMs;
     const now = performance.now();
     for (const p of this.players.filter((q) => q.away && now - q.away > hold)) this.remove(p);
+  }
+
+  /** Những người có xe trong trận đang chạy. */
+  private get racers(): Player[] {
+    return this.players.filter((p) => p.car >= 0);
   }
 
   /** Không ai đang nối tới. */
@@ -187,10 +197,11 @@ export class Room {
   handle(p: Player, m: ClientMsg): void {
     const host = this.host === p;
     if (m.t === 'i') {
-      if (this.world && p.queue.length < 120) p.queue.push({ q: m.q, b: m.b, s: m.s });
+      if (this.world && p.car >= 0 && p.queue.length < 120) p.queue.push({ q: m.q, b: m.b, s: m.s });
       return;
     }
     if (m.t === 'mood') {
+      if (this.at(p) < 0) return;
       const now = performance.now();
       if (now - p.mood < MOOD_MS) return;
       p.mood = now;
@@ -226,7 +237,7 @@ export class Room {
   over(): boolean {
     const w = this.world;
     if (!w) return false;
-    return settled(w) || this.players.every((p) => w.cars[p.car]!.done > 0);
+    return settled(w) || this.racers.every((p) => w.cars[p.car]!.done > 0);
   }
 
   tick(): void {
@@ -235,7 +246,8 @@ export class Room {
     if (!w || (this.opt.practice && this.idle)) return;
     // Đua xong mà không ai bấm gì thì cũng là đang chờ.
     if (!this.since && this.over()) this.since = performance.now();
-    for (const p of this.players) {
+    const racers = this.racers;
+    for (const p of racers) {
       const c = w.cars[p.car]!;
       p.fat = p.queue.length > QUEUE_GOAL + 1 ? p.fat + 1 : 0;
       if (p.fat > 45 || p.queue.length > 14) {
@@ -250,7 +262,7 @@ export class Room {
         p.quiet = 0;
       } else if (++p.quiet > QUIET) c.btn = c.steer = 0;
     }
-    const lead = Math.max(...this.players.map((p) => w.cars[p.car]!.prog));
+    const lead = Math.max(...racers.map((p) => w.cars[p.car]!.prog));
     w.cars.forEach((c, i) => {
       const s = this.grid[i]!;
       if (s.kind === 'bot') think(w, i, 0.1 + ((i * 3) % 8) / 10, c.prog > lead + 25);
@@ -303,9 +315,11 @@ export class Room {
 
   private tell(): void {
     const seats = this.world ? this.grid : this.seats();
+    const { host } = this;
+    const watch = this.world ? this.players.filter((p) => p.car < 0 && !p.away).map((p) => p.name) : [];
     for (const p of this.players) {
       if (p.away) continue;
-      const room: RoomInfo = { code: this.opt.practice ? '' : this.code, name: this.name, pick: this.pick, map: this.map, locked: !!this.opt.pass, left: this.seconds(), mode: this.mode, seats, you: this.at(p), host: this.at(this.host), racing: !!this.world, race: this.race };
+      const room: RoomInfo = { code: this.opt.practice ? '' : this.code, name: this.name, pick: this.pick, map: this.map, locked: !!this.opt.pass, left: this.seconds(), mode: this.mode, seats, you: this.at(p), host: host !== p && this.at(host) < 0 ? -2 : this.at(host), watch, racing: !!this.world, race: this.race };
       p.send({ t: 'room', room });
     }
   }

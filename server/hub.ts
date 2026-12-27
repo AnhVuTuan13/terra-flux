@@ -47,11 +47,12 @@ export class Hub {
     return !this.rooms.size;
   }
 
-  /** Phòng vào được đứng trước, rồi tới phòng đông người. */
+  /** Phòng vào đua được đứng trước, rồi tới phòng xem được, rồi phòng đầy. */
   list(): RoomRow[] {
+    const rank = (r: RoomRow): number => (r.people >= r.max ? 2 : Number(r.racing));
     return [...this.rooms.values()]
       .flatMap((r) => r.row() ?? [])
-      .sort((a, b) => Number(a.racing || a.people >= a.max) - Number(b.racing || b.people >= b.max) || b.people - a.people || b.left - a.left)
+      .sort((a, b) => rank(a) - rank(b) || b.people - a.people || b.left - a.left)
       .slice(0, 60);
   }
 
@@ -116,8 +117,8 @@ export class Hub {
       let to: Room | undefined;
       if (m.join) {
         to = rooms.get(m.join);
-        if (!to) return send({ t: 'err', m: `Không có phòng ${m.join}.` });
-        if (to.world && !to.over()) return send({ t: 'err', m: 'Phòng đang đua, đợi hết trận rồi vào.' });
+        // Phòng đua một mình không cho ai vào, kể cả khi đoán trúng mã.
+        if (!to?.row()) return send({ t: 'err', m: `Không có phòng ${m.join}.` });
         if (to.full) return send({ t: 'err', m: 'Phòng đã đủ người.' });
         const no = to.refuse(m.pass);
         if (no) return send({ t: 'err', m: no, ask: to.code });
@@ -134,8 +135,8 @@ export class Hub {
       room = to;
       me = { send, name: m.name, driver: m.driver, kart: m.kart, gear: m.gear, kit: m.kit, slot: 0, car: 0, queue: [], ack: 0, fat: 0, quiet: 0, key: to.code + hex(12), away: 0, mood: -Infinity };
       send({ t: 'key', key: me.key });
-      // Vào lúc trận trước đã xong thì đưa cả phòng về sảnh.
-      to.lobby();
+      // Đang đua thì ngồi xem; trận trước đã xong thì đưa cả phòng về sảnh.
+      if (to.over()) to.lobby();
       to.add(me);
     };
     return { take, gone: () => leave(false) };

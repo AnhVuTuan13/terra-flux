@@ -141,6 +141,8 @@ export class Link {
 
   private take(m: ServerMsg): void {
     if (m.t === 'room') {
+      // Ngay sau khi deploy có thể còn gặp máy chủ bản cũ, chưa gửi mục này.
+      m.room.watch ??= [];
       if (!m.room.racing || this.room?.race !== m.room.race) {
         this.world = null;
         this.pending = [];
@@ -167,7 +169,8 @@ export class Link {
     const w = unpack(p, this.room.map);
     this.pending = this.pending.filter((i) => i.q > ack);
     if (this.pending.length > 90) this.pending = [];
-    this.from = poses(w);
+    // Không có phím nào để chạy lại (người ngồi xem) thì lùi một tick theo vận tốc, để hình vẫn nối liền giữa hai tick.
+    this.from = w.cars.map((c) => ({ x: c.x - c.vx / 60, y: c.y - c.vy / 60, z: c.z - c.vz / 60, yaw: c.yaw - c.yawV / 60 }));
     for (const i of this.pending) {
       this.from = poses(w);
       const c = w.cars[me]!;
@@ -191,12 +194,15 @@ export class Link {
     const me = this.room?.you;
     if (!w || me === undefined || this.lostAt) return;
     const i = { q: ++this.seq, b, s };
-    this.pending.push(i);
-    this.say({ t: 'i', ...i });
     if (this.seq % 60 === 0) this.say({ t: 'ping', c: performance.now() });
-    const c = w.cars[me]!;
-    c.btn = b;
-    c.steer = s;
+    const c = w.cars[me];
+    // Ngồi xem thì không có xe để lái, chỉ chạy tiếp hình cho mượt.
+    if (c) {
+      this.pending.push(i);
+      this.say({ t: 'i', ...i });
+      c.btn = b;
+      c.steer = s;
+    }
     this.from = poses(w);
     step(w);
   }

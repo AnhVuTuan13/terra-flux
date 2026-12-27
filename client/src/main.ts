@@ -326,7 +326,7 @@ function listRooms(list: RoomRow[]): void {
       const li = document.createElement('li');
       const b = document.createElement('button');
       const full = r.people >= r.max;
-      b.disabled = full || r.racing;
+      b.disabled = full;
       const name = document.createElement('strong');
       name.textContent = r.name;
       const code = document.createElement('code');
@@ -355,7 +355,7 @@ function tickRooms(): void {
   const now = performance.now();
   for (const { row, until, time } of rows) {
     const left = clock(Math.max(0, until - now) / 1000);
-    time.textContent = row.racing ? 'Đang đua' : row.people ? `Đang chờ, còn ${left}` : `Trống, còn ${left}`;
+    time.textContent = row.racing ? (row.people < row.max ? 'Đang đua, vào xem' : 'Đang đua') : row.people ? `Đang chờ, còn ${left}` : `Trống, còn ${left}`;
   }
 }
 async function refresh(): Promise<void> {
@@ -409,7 +409,7 @@ link.onLost = (lost) => {
     return;
   }
   const r = link.room;
-  $('lostm').textContent = !r ? 'Đang vào lại phòng của bạn.' : !r.racing ? 'Đang nối lại. Chỗ của bạn được giữ 20 giây.' : r.code ? 'Đang nối lại. Máy lái tạm xe của bạn, chỗ được giữ 60 giây.' : 'Đang nối lại. Trận đấu dừng đợi bạn.';
+  $('lostm').textContent = !r ? 'Đang vào lại phòng của bạn.' : !r.racing ? 'Đang nối lại. Chỗ của bạn được giữ 20 giây.' : r.you < 0 ? 'Đang nối lại để xem tiếp.' : r.code ? 'Đang nối lại. Máy lái tạm xe của bạn, chỗ được giữ 60 giây.' : 'Đang nối lại. Trận đấu dừng đợi bạn.';
   // Đứt chớp nhoáng thì thôi, khỏi hiện bảng.
   lostTimer = window.setTimeout(() => {
     pauseBox.close();
@@ -482,6 +482,7 @@ $('again').onclick = $('start').onclick = () => link.say({ t: 'start' });
 $('tolobby').onclick = () => link.say({ t: 'lobby' });
 
 // ---------- Phòng chờ ----------
+let watchers = 0;
 for (const [m, v] of Object.entries(MODES)) {
   const b = document.createElement('button');
   b.textContent = v.label;
@@ -491,6 +492,10 @@ for (const [m, v] of Object.entries(MODES)) {
 }
 link.onRoom = () => {
   const r = link.room!;
+  document.body.classList.toggle('watching', r.racing && r.you < 0);
+  // Báo cho người đang đua biết có bạn vừa vào xem.
+  if (r.racing && link.world && r.watch.length > watchers) say(`${r.watch.at(-1)} vào xem, trận sau sẽ đua`, false, 2600);
+  watchers = r.watch.length;
   if (r.racing) {
     if (!link.world) begin = true;
     return;
@@ -651,6 +656,41 @@ function drawMap(w: World, me: number): void {
   }
 }
 
+// ---------- Ngồi xem ----------
+/** Xe đang được xem khi vào muộn; -1 là chưa chọn. */
+let eye = -1;
+let held = 0;
+function watchCar(i: number): void {
+  if (i === eye) return;
+  eye = i;
+  lastLap = lastLeap = 0;
+  view.cut();
+}
+/** Sang xe kế bên còn trong trận. */
+function turnEye(by: number): void {
+  const w = link.world;
+  if (!w || eye < 0) return;
+  let i = eye;
+  do i = (i + by + w.cars.length) % w.cars.length;
+  while (i !== eye && retired(w.cars[i]!));
+  watchCar(i);
+}
+/** Mới vào thì xem người dẫn đầu; xe đang xem bỏ cuộc hoặc về đích được 3 giây thì sang người còn chạy. */
+function follow(w: World, steer: number): number {
+  const way = Math.abs(steer) > 0.5 ? Math.sign(steer) : 0;
+  if (way && way !== held) turnEye(way);
+  held = way;
+  const c = w.cars[eye];
+  if (!c || retired(c) || (!ended && c.done && w.tick - c.done > 180)) {
+    const run = order(w).filter((i) => !w.cars[i]!.done && !retired(w.cars[i]!));
+    const next = run.find((i) => link.room!.seats[i]!.kind === 'man') ?? (c && !retired(c) ? eye : (run[0] ?? order(w)[0]!));
+    watchCar(next);
+  }
+  $('watch').querySelector('b')!.textContent = `Đang xem ${link.room!.seats[eye]!.name}`;
+  return eye;
+}
+$('watch').querySelectorAll('button').forEach((b, i) => (b.onclick = () => turnEye(i ? 1 : -1)));
+
 // ---------- Trong trận ----------
 let begin = false;
 let lastCount = 9;
@@ -763,6 +803,8 @@ function hud(w: World, me: number): void {
   else if (danger) [text, bad] = [`${danger.kind === WALL ? 'Gờ chắn' : 'Vũng nhớt'} phía trước ${Math.round(danger.far)} m`, true];
   else if (shift) text = shift;
   else if (toGap < 80 && !c.hook) text = T.def.low ? `Vực ${Math.round(toGap)} m, trọng lực thấp: giữ thẳng lái, xe tự bay qua` : T.def.leap ? `Vực ${Math.round(toGap)} m: lấy đà, bấm ${boostKey} đúng vạch xanh` : 'Vực phía trước: tăng tốc hoặc móc bóng';
+  // Người xem không cần lời nhắc lái xe.
+  if (link.room!.you < 0 && performance.now() >= flash.until) text = '';
   $('msg').textContent = text;
   $('msg').classList.toggle('bad', bad);
 
@@ -811,11 +853,17 @@ function row(i: number, head: string, me: number, tail = ''): HTMLLIElement {
 }
 
 let endKey = '';
+/** Tick bắt đầu đếm tới lúc hiện bảng kết quả. */
+let endAt = 0;
 function results(w: World, me: number): void {
-  const c = w.cars[me]!;
   const late = timeUp(w);
-  if (!c.done && !late) return;
-  const how = outcome(w, link.room!.mode, me);
+  const people = late || link.room!.seats.every((s, i) => s.kind !== 'man' || w.cars[i]!.done);
+  // Người xem thì đợi mọi người về đích rồi mới hiện kết quả, và nhìn xe thắng.
+  const seer = link.room!.you < 0;
+  if (seer ? !people : !w.cars[me]!.done && !late) return;
+  if (seer && !ended) watchCar((me = order(w)[0]!));
+  const c = w.cars[me]!;
+  const how = seer ? 'win' : outcome(w, link.room!.mode, me);
   if (!ended) {
     ended = true;
     sound.finish(isSad(how));
@@ -823,12 +871,13 @@ function results(w: World, me: number): void {
     // Nhạc đua nhỏ dần, nhường tiếng về đích, rồi mới tới nhạc kết quả.
     sound.music.play(END_SONG[how], 0.7, 1.2);
     pauseBox.close();
-    say(c.done ? 'Về đích!' : 'Hết giờ!', !c.done, 1800);
+    if (seer) endAt = w.tick;
+    else endAt = c.done || deadline(w);
+    say(seer ? 'Trận đấu kết thúc!' : c.done ? 'Về đích!' : 'Hết giờ!', !c.done, 1800);
   }
-  if (w.tick - (c.done || deadline(w)) < 110) return;
-  const people = late || link.room!.seats.every((s, i) => s.kind !== 'man' || w.cars[i]!.done);
+  if (w.tick - endAt < 110) return;
   const host = link.room!.you === link.room!.host;
-  $('ewait').textContent = !people ? `Đợi mọi người về đích, còn ${remain(w)} giây.` : !settled(w) ? `Đợi máy về đích, còn ${remain(w)} giây.` : host ? '' : 'Đợi chủ phòng bắt đầu trận mới.';
+  $('ewait').textContent = !people ? `Đợi mọi người về đích, còn ${remain(w)} giây.` : !settled(w) ? `Đợi máy về đích, còn ${remain(w)} giây.` : host ? '' : seer ? 'Đợi chủ phòng bắt đầu trận mới, bạn sẽ vào đua.' : 'Đợi chủ phòng bắt đầu trận mới.';
   const o = order(w);
   const room = link.room!;
   const all = settled(w);
@@ -843,19 +892,19 @@ function results(w: World, me: number): void {
   const sums = solo ? [] : teamScores(o, teams);
   const place = o.indexOf(me) + 1;
   const alone = w.cars.length < 2;
-  $('etitle').textContent = alone ? `Về đích sau ${time(c.done - w.go)}` : solo ? (how === 'win' ? 'Bạn thắng!' : how === 'lose' ? 'Bạn thua rồi!' : `Bạn về thứ ${place}`) : all ? (sums[0]!.team === c.team ? 'Đội bạn thắng!' : 'Đội bạn thua rồi!') : `Bạn về thứ ${place}`;
+  $('etitle').textContent = seer ? (solo ? `${room.seats[o[0]!]!.name} thắng!` : all ? `Đội ${sums[0]!.team + 1} thắng!` : 'Sắp có kết quả') : alone ? `Về đích sau ${time(c.done - w.go)}` : solo ? (how === 'win' ? 'Bạn thắng!' : how === 'lose' ? 'Bạn thua rồi!' : `Bạn về thứ ${place}`) : all ? (sums[0]!.team === c.team ? 'Đội bạn thắng!' : 'Đội bạn thua rồi!') : `Bạn về thứ ${place}`;
   $('eteams').replaceChildren(
     ...sums.map((s) => {
       const d = document.createElement('div');
       d.style.setProperty('--t', css(TEAM_COLORS[s.team]!));
       const n = document.createElement('span');
       n.textContent = `${s.points} điểm`;
-      d.append(document.createElement('i'), s.team === c.team ? 'Đội bạn' : `Đội ${s.team + 1}`, n);
+      d.append(document.createElement('i'), !seer && s.team === c.team ? 'Đội bạn' : `Đội ${s.team + 1}`, n);
       return d;
     }),
   );
   const state = (i: number): string => (w.cars[i]!.done ? time(w.cars[i]!.done - w.go) : retired(w.cars[i]!) ? 'bỏ cuộc' : late ? 'chưa về đích' : 'đang chạy');
-  $('elist').replaceChildren(...o.map((i, r) => row(i, `${r + 1}`, me, solo ? state(i) : `${state(i)} · +${PLACE_POINTS[r]}`)));
+  $('elist').replaceChildren(...o.map((i, r) => row(i, `${r + 1}`, room.you, solo ? state(i) : `${state(i)} · +${PLACE_POINTS[r]}`)));
   $('again').hidden = !host;
   $('tolobby').hidden = !host || !room.code;
   $<HTMLButtonElement>('again').disabled = $<HTMLButtonElement>('tolobby').disabled = !people;
@@ -876,7 +925,6 @@ renderer.setAnimationLoop((now) => {
   last = now;
   t += dt;
   const w = link.world;
-  const me = link.room?.you ?? 0;
   if (w && link.room?.racing) {
     if (begin) {
       begin = false;
@@ -885,6 +933,7 @@ renderer.setAnimationLoop((now) => {
       endKey = '';
       lastCount = 9;
       lastLap = 0;
+      eye = -1;
       acc = 0;
       flash.until = 0;
       go('race');
@@ -899,6 +948,7 @@ renderer.setAnimationLoop((now) => {
     if (acc >= DT) input.taken();
     for (; acc >= DT; acc -= DT) link.tick(i.btn, i.steer);
     const live = link.world!;
+    const me = link.room.you < 0 ? follow(live, i.steer) : link.room.you;
     view.update(live, acc / DT, link.drawn(acc / DT, dt), me, dt, camera, sun);
     const c = live.cars[me]!;
     // Chờ đèn thì rồ ga theo từng nhịp đếm.

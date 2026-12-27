@@ -5,6 +5,8 @@
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./dist" },
   "durable_objects": { "bindings": [{ "name": "GAME", "class_name": "Game" }] },
+  // Mã bản deploy, để mỗi bản có máy chủ phòng riêng.
+  "version_metadata": { "binding": "VERSION" },
   // Gói miễn phí chỉ cho Durable Object kiểu SQLite.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Game"] }]
 }

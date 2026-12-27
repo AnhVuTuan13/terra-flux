@@ -29,6 +29,7 @@ npm run cf:deploy
 
 - Hạn mức mỗi ngày là 100.000 yêu cầu, cứ 20 tin gửi lên tính là một, nên được khoảng 9 giờ chơi cộng dồn mọi người. Hết thì game báo lỗi tới 7 giờ sáng giờ Việt Nam.
 - Đưa bản mới lên là máy chủ khởi động lại, mọi phòng đang chơi đều mất.
+- Mỗi lần deploy dùng một Durable Object mới, nên phòng đang mở không hiện ở bản mới; trận dở vẫn chạy nốt nhưng rớt mạng thì không vào lại được. Nên deploy lúc vắng người.
 - Máy chủ xin đặt ở Đông Nam Á; Cloudflare chỉ cố gắng chứ không cam kết.
 
 ## Điều khiển
@@ -145,6 +146,7 @@ Lúc đếm ngược nhạc nhỏ lại; tăng tốc thì vẫn bài đó, chỉ
 - Biểu cảm gửi được ở phòng chờ, khi đua và ở bảng kết quả, cách nhau ít nhất 0,9 giây. Thêm biểu cảm ở `MOODS` trong `shared/net.ts`.
 - Danh sách phòng nằm bên phải trang đầu: tên, mã, bản đồ, số người, có mật khẩu hay không. Bấm vào để vào phòng.
 - Phòng không còn ai thì đóng sau 3 phút. Phòng chờ quá 10 phút mà chưa đua thì tự đóng; đua xong thì tính lại từ đầu. Hai số này là `EMPTY_MS` và `WAIT_MS` trong `server/server.ts`.
+- Vào lúc phòng đang đua thì ngồi xem: A D hoặc nút ◀ ▶ để đổi xe đang xem, trận sau tự có xe. Người xem cũng tính vào số người tối đa của phòng. Người đua rời hết thì cả phòng về phòng chờ.
 - Nhập sai mật khẩu 15 lần trong một phút thì phòng tạm không nhận mật khẩu.
 
 ## Rớt mạng

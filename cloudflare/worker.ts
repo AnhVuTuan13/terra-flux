@@ -4,6 +4,7 @@ import type { ServerMsg } from '../shared/net.ts';
 
 interface Env {
   GAME: DurableObjectNamespace<Game>;
+  VERSION: WorkerVersionMetadata;
 }
 interface Line {
   peer: Peer;
@@ -92,6 +93,7 @@ export default {
     const { pathname } = new URL(req.url);
     if (pathname !== '/rooms' && pathname !== '/ws') return new Response('Không tìm thấy.', { status: 404 });
     if (pathname === '/ws' && req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('Cần WebSocket.', { status: 426 });
-    return env.GAME.get(env.GAME.idFromName('game'), { locationHint: 'apac-se' as DurableObjectLocationHint }).fetch(req);
+    // Durable Object đang chạy có thể giữ code cũ sau khi deploy, nên mỗi bản dùng một cái mới. Trận dở ở bản cũ vẫn chạy nốt.
+    return env.GAME.get(env.GAME.idFromName(`game-${env.VERSION.id}`), { locationHint: 'apac-se' as DurableObjectLocationHint }).fetch(req);
   },
 } satisfies ExportedHandler<Env>;
