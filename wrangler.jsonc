@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "terra-flux",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" },
+  "durable_objects": { "bindings": [{ "name": "GAME", "class_name": "Game" }] },
+  // Gói miễn phí chỉ cho Durable Object kiểu SQLite.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Game"] }]
+}

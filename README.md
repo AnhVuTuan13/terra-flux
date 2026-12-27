@@ -16,6 +16,21 @@ Mở http://127.0.0.1:8795. Muốn máy khác trong cùng mạng vào được t
 
 Khi sửa mã: chạy `npm start` và `npm run dev`, mở http://127.0.0.1:5180. Trang `/garage.html` bày cả bốn bộ sưu tập và mọi động tác.
 
+## Đưa lên Cloudflare
+
+Chạy được trên gói miễn phí (Workers và Durable Objects). Cần Node 22.19 trở lên.
+
+```
+npx wrangler login
+npm run cf:deploy
+```
+
+Địa chỉ có dạng `https://terra-flux.<tài khoản>.workers.dev`. Nhạc có sẵn trong `client/public/music/` thì được đưa lên cùng, không qua git. Chạy giả lập trên máy: `npm run cf:dev`; thử bộ kiểm thử với bản giả lập đang chạy: đặt `AT=8787` rồi `npx vitest run test/server.test.ts`.
+
+- Hạn mức mỗi ngày là 100.000 yêu cầu, cứ 20 tin gửi lên tính là một, nên được khoảng 9 giờ chơi cộng dồn mọi người. Hết thì game báo lỗi tới 7 giờ sáng giờ Việt Nam.
+- Đưa bản mới lên là máy chủ khởi động lại, mọi phòng đang chơi đều mất.
+- Máy chủ xin đặt ở Đông Nam Á; Cloudflare chỉ cố gắng chứ không cam kết.
+
 ## Điều khiển
 
 | Việc | Bàn phím | Tay cầm |
@@ -141,7 +156,8 @@ Thời hạn là `RACE_HOLD_MS`, `LOBBY_HOLD_MS`, `EMPTY_MS` trong `server/serve
 ## Mã nguồn
 
 - `shared/`: luật đua, chạy giống nhau ở máy chủ và máy người chơi. Số chỉnh cảm giác lái nằm ở `TUNE` trong `sim.ts`, bản đồ khai báo trong `maps.ts`, chướng ngại và thời tiết tính từ số tick trong `hazards.ts` nên không phải gửi qua mạng.
-- `server/`: phòng chơi và nhịp 60 tick/giây.
+- `server/`: phòng chơi và nhịp 60 tick/giây. `hub.ts` giữ mọi phòng và dùng chung; `server.ts` là vỏ Node.
+- `cloudflare/`: vỏ Cloudflare, cấu hình ở `wrangler.jsonc`.
 - Đường nghiêng và lộn ngược (Quần đảo trọng lực): luật đua vẫn tính trên đường trải phẳng, nên A/D, vật phẩm, máy lái, hồi sinh và vào lại trận đều như bản đồ khác. `roll` của một đoạn trong `maps.ts` cho biết mặt đường lật bao nhiêu độ, `Track.twist(s)` đưa từ đường phẳng ra chỗ vẽ thật; phần hình ở `client/src/twist.ts`. Cộng dồn các lần lật phải tròn 360 độ, cua trong lúc nghiêng phải tự bù cho nhau và độ cao phải giữ nguyên thì vòng mới khép kín.
 - `client/`: hình ảnh, âm thanh, điều khiển. Màu sắc, bầu trời, cây cối của từng bản đồ ở `themes.ts`. Mô hình và tiếng động đều tạo bằng mã; chỉ nhạc nền là tệp.
 

@@ -8,7 +8,8 @@ const LOOK = { driver: 'cao', kart: 'trail', gear: 'winter', kit: 'tet' } as con
 
 let server: Running;
 beforeAll(async () => {
-  server = await startServer({ port: 0, host: '127.0.0.1', dir: '.' });
+  // AT=8787 thì thử máy chủ đang chạy sẵn ở cổng đó, ví dụ bản Cloudflare giả lập.
+  server = process.env.AT ? { port: Number(process.env.AT), close: async () => {} } : await startServer({ port: 0, host: '127.0.0.1', dir: '.' });
 });
 afterAll(() => server.close());
 

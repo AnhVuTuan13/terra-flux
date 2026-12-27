@@ -153,6 +153,7 @@ export class Link {
       this.onRoom();
     } else if (m.t === 'w') this.sync(m.a, m.w);
     else if (m.t === 'pong') this.ping = performance.now() - m.c;
+    else if (m.t === 'beat') this.say({ t: 'ping', c: performance.now() });
     else if (m.t === 'key') this.key = m.key;
     else this.onError(m.m, m.ask);
   }

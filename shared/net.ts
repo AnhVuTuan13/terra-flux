@@ -97,6 +97,8 @@ export type ServerMsg =
   | { t: 'key'; key: string }
   | { t: 'w'; a: number; w: Packed }
   | { t: 'pong'; c: number }
+  /** Máy chủ hỏi còn đó không; trả lời bằng ping. */
+  | { t: 'beat' }
   | { t: 'err'; m: string; ask?: string };
 
 const CAR_KEYS = [
