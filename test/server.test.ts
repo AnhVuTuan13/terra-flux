@@ -20,6 +20,7 @@ class Client {
   err = '';
   key = '';
   bytes = 0;
+  moods: [number, number][] = [];
   readonly ws: WebSocket;
   constructor(port = server.port) {
     this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
@@ -28,6 +29,7 @@ class Client {
       const m = JSON.parse(raw) as ServerMsg;
       if (m.t === 'room') this.room = m.room;
       if (m.t === 'key') this.key = m.key;
+      if (m.t === 'mood') this.moods.push([m.i, m.n]);
       if (m.t === 'err') this.err = m.m;
       if (m.t === 'w') {
         this.world = m.w;
@@ -307,4 +309,27 @@ it('đua một mình rớt mạng thì trận dừng đợi, vào lại chạy t
   await until(() => !!again.world);
   expect(again.world!.k - k).toBeLessThan(20);
   again.leave();
+});
+
+it('biểu cảm tới mọi người trong phòng, bấm dồn thì chỉ nhận cái đầu, giá trị lạ thì bỏ', async () => {
+  const a = await join('A');
+  const b = await join('B', a.room!.code);
+  a.ws.send('{"t":"mood","n":4}');
+  b.say({ t: 'mood', n: 3 });
+  b.say({ t: 'mood', n: 1 });
+  await until(() => a.moods.length > 0 && b.moods.length > 0);
+  await new Promise((r) => setTimeout(r, 80));
+  expect(a.moods).toEqual([[1, 3]]);
+  expect(b.moods).toEqual([[1, 3]]);
+  // Khi đua thì số chỗ là thứ tự xe.
+  b.say({ t: 'seat', slot: 6 });
+  await until(() => b.room!.you === 6);
+  a.say({ t: 'start' });
+  await until(() => !!a.world);
+  await new Promise((r) => setTimeout(r, 900));
+  b.say({ t: 'mood', n: 0 });
+  await until(() => a.moods.length > 1);
+  expect(a.moods[1]).toEqual([1, 0]);
+  a.leave();
+  b.leave();
 });

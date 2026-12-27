@@ -28,6 +28,7 @@ export class Link {
   onRoom: () => void = () => {};
   onError: (m: string, ask?: string) => void = () => {};
   onClose: () => void = () => {};
+  onMood: (i: number, n: number) => void = () => {};
   /** true: vừa đứt và đang nối lại; false: đã vào lại. */
   onLost: (lost: boolean) => void = () => {};
   /** Khóa giữ chỗ; rỗng là chưa có chỗ. */
@@ -154,6 +155,7 @@ export class Link {
     } else if (m.t === 'w') this.sync(m.a, m.w);
     else if (m.t === 'pong') this.ping = performance.now() - m.c;
     else if (m.t === 'beat') this.say({ t: 'ping', c: performance.now() });
+    else if (m.t === 'mood') this.onMood(m.i, m.n);
     else if (m.t === 'key') this.key = m.key;
     else this.onError(m.m, m.ask);
   }

@@ -77,6 +77,14 @@ export const NAME_MAX = 14;
 export const ROOM_NAME_MAX = 24;
 export const PASS_MAX = 16;
 
+/** Biểu cảm nhanh, bấm phím 1 tới 4. */
+export const MOODS = [
+  { face: '😂', name: 'Cười' },
+  { face: '😭', name: 'Khóc' },
+  { face: '😡', name: 'Giận' },
+  { face: '👋', name: 'Vẫy tay' },
+] as const;
+
 export type ClientMsg =
   | (Look & { t: 'hello'; name: string; join?: string; pass?: string; room?: string; map?: MapPick; practice?: boolean; bots?: number })
   /** Vào lại đúng chỗ cũ sau khi rớt mạng, bằng khóa nhận được lúc vào phòng. */
@@ -87,6 +95,8 @@ export type ClientMsg =
   | { t: 'bot'; slot: number; on: boolean }
   | { t: 'start' }
   | { t: 'lobby' }
+  /** n: thứ tự trong MOODS. */
+  | { t: 'mood'; n: number }
   | { t: 'leave' }
   | { t: 'i'; q: number; b: number; s: number }
   | { t: 'ping'; c: number };
@@ -97,6 +107,8 @@ export type ServerMsg =
   | { t: 'key'; key: string }
   | { t: 'w'; a: number; w: Packed }
   | { t: 'pong'; c: number }
+  /** i: chỗ trong RoomInfo.seats. */
+  | { t: 'mood'; i: number; n: number }
   /** Máy chủ hỏi còn đó không; trả lời bằng ping. */
   | { t: 'beat' }
   | { t: 'err'; m: string; ask?: string };

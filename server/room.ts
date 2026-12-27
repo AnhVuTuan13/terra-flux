@@ -1,6 +1,6 @@
 import { think } from '../shared/bot.ts';
 import { MAP_IDS, type MapId, type MapPick } from '../shared/maps.ts';
-import { DRIVER_IDS, GEAR_IDS, KART_IDS, KIT_IDS, MODES, NAME_MAX, pack, PASS_MAX, ROOM_NAME_MAX, teamOf, type ClientMsg, type Look, type Mode, type RoomInfo, type RoomRow, type Seat, type ServerMsg } from '../shared/net.ts';
+import { DRIVER_IDS, GEAR_IDS, KART_IDS, KIT_IDS, MODES, MOODS, NAME_MAX, pack, PASS_MAX, ROOM_NAME_MAX, teamOf, type ClientMsg, type Look, type Mode, type RoomInfo, type RoomRow, type Seat, type ServerMsg } from '../shared/net.ts';
 import { createWorld, retire, settled, step, timeUp, type World } from '../shared/sim.ts';
 
 export interface Player extends Look {
@@ -19,7 +19,11 @@ export interface Player extends Look {
   readonly key: string;
   /** Lúc rớt mạng; 0 là đang nối. */
   away: number;
+  /** Lúc gửi biểu cảm gần nhất. */
+  mood: number;
 }
+/** Biểu cảm cách nhau ít nhất chừng này mili giây. */
+const MOOD_MS = 900;
 const BOT_NAMES = ['Bống', 'Tí', 'Mít', 'Na', 'Bơ', 'Sóc', 'Cốm', 'Bin'];
 /** Mỗi máy một dáng riêng. */
 const botLook = (slot: number): Look => ({
@@ -186,6 +190,13 @@ export class Room {
       if (this.world && p.queue.length < 120) p.queue.push({ q: m.q, b: m.b, s: m.s });
       return;
     }
+    if (m.t === 'mood') {
+      const now = performance.now();
+      if (now - p.mood < MOOD_MS) return;
+      p.mood = now;
+      for (const q of this.players) if (!q.away) q.send({ t: 'mood', i: this.at(p), n: m.n });
+      return;
+    }
     if (m.t === 'start' && host && (!this.world || this.over())) return this.start();
     if (m.t === 'lobby' && host && this.world && this.over()) {
       this.lobby();
@@ -286,12 +297,15 @@ export class Room {
     });
   }
 
+  private at(p: Player): number {
+    return this.world ? p.car : p.slot;
+  }
+
   private tell(): void {
     const seats = this.world ? this.grid : this.seats();
-    const at = (p: Player): number => (this.world ? p.car : p.slot);
     for (const p of this.players) {
       if (p.away) continue;
-      const room: RoomInfo = { code: this.opt.practice ? '' : this.code, name: this.name, pick: this.pick, map: this.map, locked: !!this.opt.pass, left: this.seconds(), mode: this.mode, seats, you: at(p), host: at(this.host), racing: !!this.world, race: this.race };
+      const room: RoomInfo = { code: this.opt.practice ? '' : this.code, name: this.name, pick: this.pick, map: this.map, locked: !!this.opt.pass, left: this.seconds(), mode: this.mode, seats, you: this.at(p), host: this.at(this.host), racing: !!this.world, race: this.race };
       p.send({ t: 'room', room });
     }
   }
@@ -343,6 +357,8 @@ export function parse(raw: string): ClientMsg | null {
       return int(m.slot, 7) && typeof m.on === 'boolean' ? { t: 'bot', slot: m.slot, on: m.on } : null;
     case 'i':
       return int(m.q, 1e9) && int(m.b, 63) && typeof m.s === 'number' && Math.abs(m.s) <= 1 ? { t: 'i', q: m.q, b: m.b, s: m.s } : null;
+    case 'mood':
+      return int(m.n, MOODS.length - 1) ? { t: 'mood', n: m.n } : null;
     case 'ping':
       return typeof m.c === 'number' ? { t: 'ping', c: m.c } : null;
     case 'start':

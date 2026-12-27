@@ -41,6 +41,7 @@ npm run cf:deploy
 | Phanh tay, giữ lâu thì lùi | S hoặc ↓ | LT |
 | Dùng đồ | K hoặc chuột trái | RB, X |
 | Móc kéo (giữ) | L hoặc chuột phải | B, Y |
+| Cười, khóc, giận, vẫy tay | 1 2 3 4 | |
 
 Xe luôn tự chạy tới. Tay trái lái, tăng tốc, drift và phanh; tay phải dùng đồ và móc; các phím hiện sẵn ở hai bên màn hình khi đua. Phím ảo bật tắt trong cài đặt.
 
@@ -140,6 +141,8 @@ Lúc đếm ngược nhạc nhỏ lại; tăng tốc thì vẫn bài đó, chỉ
 
 ## Phòng
 
+- Nút Chép link mời cho link dạng `/?phong=ABCD`; mở link là vào thẳng phòng, phòng có mật khẩu thì hỏi mật khẩu. Hình xem trước khi gửi link là `client/public/cover.jpg`; đổi tên miền thì sửa `og:image` trong `client/index.html`.
+- Biểu cảm gửi được ở phòng chờ, khi đua và ở bảng kết quả, cách nhau ít nhất 0,9 giây. Thêm biểu cảm ở `MOODS` trong `shared/net.ts`.
 - Danh sách phòng nằm bên phải trang đầu: tên, mã, bản đồ, số người, có mật khẩu hay không. Bấm vào để vào phòng.
 - Phòng không còn ai thì đóng sau 3 phút. Phòng chờ quá 10 phút mà chưa đua thì tự đóng; đua xong thì tính lại từ đầu. Hai số này là `EMPTY_MS` và `WAIT_MS` trong `server/server.ts`.
 - Nhập sai mật khẩu 15 lần trong một phút thì phòng tạm không nhận mật khẩu.

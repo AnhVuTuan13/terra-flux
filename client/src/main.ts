@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { weatherAt, windAt } from '../../shared/hazards.ts';
 import { MAP_GROUPS, MAP_IDS, type MapId, type MapPick } from '../../shared/maps.ts';
-import { DRIVER_IDS, GEAR_IDS, KART_IDS, KIT_IDS, MODES, PLACE_POINTS, teamScores, type Look, type Mode, type RoomRow } from '../../shared/net.ts';
+import { DRIVER_IDS, GEAR_IDS, KART_IDS, KIT_IDS, MODES, MOODS, PLACE_POINTS, teamScores, type Look, type Mode, type RoomRow } from '../../shared/net.ts';
 import { BEE, BRAKE, deadline, DRIFT, DT, GAS, hookTarget, LAPS, order, retired, settled, speedOf, timeUp, WALL, type World } from '../../shared/sim.ts';
 import type { Track } from '../../shared/track.ts';
 import { Sound } from './audio.ts';
@@ -282,6 +282,28 @@ $<HTMLFormElement>('join').onsubmit = (e) => {
   else note('Mã phòng gồm 4 chữ cái.');
 };
 
+/** Mở bằng link mời thì vào thẳng phòng. Người mới chưa có tên thì đặt tạm theo nhân vật. */
+function accept(code: string): void {
+  $<HTMLInputElement>('code').value = code;
+  if (!nameBox.value.trim()) nameBox.value = `${DRIVERS[look.driver].name} ${10 + Math.floor(Math.random() * 90)}`;
+  enter({ join: code });
+}
+let copied = 0;
+$('invite').onclick = async () => {
+  const url = `${location.origin}/?phong=${link.room!.code}`;
+  try {
+    // Điện thoại thì mở bảng chia sẻ để gửi thẳng qua Zalo, Messenger.
+    if (matchMedia('(pointer: coarse)').matches && navigator.share) return await navigator.share({ title: 'TERRA-FLUX', text: 'Vào đua với mình!', url });
+    await navigator.clipboard.writeText(url);
+  } catch (e) {
+    if ((e as Error).name !== 'AbortError') prompt('Chép link này gửi cho bạn bè:', url);
+    return;
+  }
+  $('invite').textContent = 'Đã chép, dán cho bạn bè nhé!';
+  clearTimeout(copied);
+  copied = window.setTimeout(() => ($('invite').textContent = 'Chép link mời'), 2500);
+};
+
 const clock = (sec: number): string => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 let rows: { row: RoomRow; until: number; time: HTMLElement }[] = [];
@@ -488,7 +510,7 @@ link.onRoom = () => {
   $('lmap').onclick = () => chooseMap(r.pick, (map) => link.say({ t: 'map', map }));
   if (mapBox.open && !host) mapBox.close();
   $('lcode').textContent = r.code;
-  $('lhint').textContent = `${people} người${machines ? `, ${machines} máy` : ', không có máy'}. Gửi mã cho bạn bè để cùng vào; chỗ trống thì bỏ trống. ${host ? '' : 'Đợi chủ phòng bắt đầu.'}`;
+  $('lhint').textContent = `${people} người${machines ? `, ${machines} máy` : ', không có máy'}. Gửi link mời hoặc mã cho bạn bè để cùng vào; chỗ trống thì bỏ trống. ${host ? '' : 'Đợi chủ phòng bắt đầu.'}`;
   $('fill').hidden = !host || !spare;
   $('clear').hidden = !host || !machines;
   for (const b of $('modes').children as HTMLCollectionOf<HTMLButtonElement>) {
@@ -509,6 +531,7 @@ link.onRoom = () => {
     }
     const b = document.createElement('button');
     b.className = `seat${i === r.you ? ' me' : ''}`;
+    b.dataset.i = String(i);
     b.style.setProperty('--t', css(colorOf(r, i)));
     const dot = document.createElement('i');
     const who = document.createElement('small');
@@ -538,6 +561,38 @@ for (const [id, on] of [['fill', true], ['clear', false]] as const) {
     if (s.kind === (on ? 'none' : 'bot')) link.say({ t: 'bot', slot, on });
   });
 }
+
+// ---------- Biểu cảm ----------
+const mood = (n: number): void => link.say({ t: 'mood', n });
+for (const box of document.querySelectorAll<HTMLElement>('.moods')) {
+  MOODS.forEach((m, n) => {
+    const b = document.createElement('button');
+    const key = document.createElement('b');
+    key.textContent = String(n + 1);
+    b.append(key, m.face);
+    b.setAttribute('aria-label', m.name);
+    // Đang giữ tay lái mà chạm bằng ngón khác thì trình duyệt không báo click.
+    if (box.id === 'moods') b.onpointerdown = () => mood(n);
+    else b.onclick = () => mood(n);
+    box.append(b);
+  });
+}
+addEventListener('keydown', (e) => {
+  const n = Number(/^(?:Digit|Numpad)([1-4])$/.exec(e.code)?.[1] ?? 0);
+  if (n && link.room && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !(e.target instanceof HTMLInputElement)) mood(n - 1);
+});
+link.onMood = (i, n) => {
+  if (link.room?.racing) view.mood(i, n);
+  // Trong phòng chờ và bảng kết quả thì hiện ngay trên dòng tên.
+  for (const at of document.querySelectorAll(`#${link.room?.racing ? 'elist' : 'seats'} [data-i="${i}"]`)) {
+    at.querySelector('.mood')?.remove();
+    const s = document.createElement('span');
+    s.className = 'mood';
+    s.textContent = MOODS[n]?.face ?? '';
+    s.onanimationend = () => s.remove();
+    at.append(s);
+  }
+};
 
 // ---------- Bản đồ nhỏ ----------
 const map = $<HTMLCanvasElement>('map').getContext('2d')!;
@@ -742,6 +797,7 @@ function row(i: number, head: string, me: number, tail = ''): HTMLLIElement {
   const li = document.createElement('li');
   const room = link.room!;
   li.className = i === me ? 'me' : '';
+  li.dataset.i = String(i);
   li.style.setProperty('--t', css(colorOf(room, i)));
   const b = document.createElement('b');
   b.textContent = head;
@@ -904,5 +960,8 @@ wear(look);
 go('menu');
 const seatKey = sessionStorage.getItem('tf-key');
 keep(false);
+const invited = new URLSearchParams(location.search).get('phong')?.toUpperCase() ?? '';
+if (location.search) history.replaceState(null, '', location.pathname);
 if (seatKey) link.resume(seatKey);
+else if (/^[A-Z]{4}$/.test(invited)) accept(invited);
 Object.assign(window, { tf: { link, renderer, camera, view, sound } });

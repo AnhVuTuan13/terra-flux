@@ -12,6 +12,7 @@ const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.json': 'application/json; charset=utf-8',
   '.mp3': 'audio/mpeg',
+  '.jpg': 'image/jpeg',
 };
 
 export interface Running {

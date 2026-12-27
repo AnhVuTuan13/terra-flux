@@ -134,6 +134,24 @@ summary { cursor: pointer; }
 .keyset svg { width: 36px; height: 36px; display: block; }
 .keyset small { font-size: 12px; font-weight: 700; white-space: nowrap; }
 #pad-item svg { width: 44px; height: 44px; display: block; margin: auto; pointer-events: none; }
+.moods { display: flex; gap: 8px; }
+.moods button { position: relative; flex: 1; padding: 0; font-size: 24px; line-height: 1; background: #fff; }
+.moods button b { position: absolute; left: 7px; top: 5px; font-size: 11px; opacity: .6; }
+#moods { right: 20px; top: 268px; gap: 6px; }
+#moods button { flex: none; width: 44px; pointer-events: auto; touch-action: none; text-shadow: none; color: var(--ink); background: #ffffffcc; }
+@media (pointer: coarse) { .moods button b { display: none; } }
+[data-i] { position: relative; }
+.mood { position: absolute; right: 12px; top: 50%; margin: 0 !important; translate: 0 -50%; font-size: 34px; line-height: 1; pointer-events: none; animation: mood 2.6s both; }
+@keyframes mood { 0% { scale: .2; opacity: 0; } 8% { scale: 1.3; opacity: 1; } 16%, 88% { scale: 1; opacity: 1; } 100% { scale: .6; opacity: 0; } }
+.call { align-items: center; }
+.call p { flex: 1 1 240px; }
+.row > .moods { flex: 1 1 220px; }
+.moods button { min-width: 48px; }
+#elist .mood { right: 150px; font-size: 28px; }
+/* Màn hình thấp phải cuộn thì nút Bắt đầu và biểu cảm vẫn luôn thấy. */
+#lobby .last { position: sticky; bottom: -24px; margin-bottom: -24px; padding: 8px 0 24px; background: var(--paper); z-index: 1; }
+#invite { background: var(--flux); font-weight: 800; }
+#invite:hover { background: #4be5c8; }
 #flash { inset: 0; background: #fffbe0; opacity: 0; }
 .touching .keyset { display: none; }
 /* Cửa sổ hẹp: thu nhỏ để hai cụm phím không đè thanh Flux. */
@@ -214,6 +232,7 @@ dialog::backdrop { background: #17324a66; }
   #where { left: 16px; top: 84px; font-size: 12px; }
   #board { display: none; }
   #map { right: 12px; top: 62px; width: 84px; height: 126px; }
+  #moods { right: 12px; top: 200px; }
   #count { font-size: 76px; top: 52px; }
   #count span { -webkit-text-stroke-width: 9px; }
   #intro { left: 20px; bottom: 24px; }
@@ -239,6 +258,9 @@ dialog::backdrop { background: #17324a66; }
   #pad .steer i { width: 60px; height: 60px; }
   #pad .steer b:first-child { left: 8px; }
   #pad .steer b:last-child { right: 8px; }
+}
+@media (max-height: 520px) {
+  #moods { right: auto; left: 16px; top: 112px; }
 }
 /* Điện thoại ngang: nút Đua ngay luôn thấy dù bảng phải cuộn; bảng chọn đồ chừa nửa màn hình cho xe. */
 @media (max-height: 520px) {

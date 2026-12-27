@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>TERRA-FLUX</title>
+<meta name="description" content="Đua xe thú 3D ngay trên trình duyệt, tối đa 8 người. Drift, móc kéo, ném đồ trên 13 bản đồ.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="TERRA-FLUX: vào đua với mình!">
+<meta property="og:description" content="Đua xe thú 3D ngay trên trình duyệt, tối đa 8 người. Không cần cài đặt.">
+<meta property="og:image" content="https://terra-flux.anhvutuan1321.workers.dev/cover.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%23ffc414'/><circle cx='8' cy='8' r='3' fill='%2317324a'/></svg>">
 <link rel="stylesheet" href="/src/style.css">
 </head>
@@ -37,6 +45,7 @@
       <li><b>S</b> phanh tay, giữ lâu thì lùi</li>
       <li><b>K</b> hoặc <b>chuột trái</b> dùng món đồ nhặt từ hộp quà</li>
       <li><b>L</b> hoặc <b>chuột phải</b> giữ để móc bóng bay hoặc xe trước</li>
+      <li><b>1 2 3 4</b> cười, khóc, giận, vẫy tay</li>
     </ul>
     <p>Qua vực phải tăng tốc hoặc móc bóng hồng.</p>
   </details>
@@ -60,13 +69,13 @@
 
 <main id="lobby" class="panel" hidden>
   <header><h2 id="lname"></h2><span id="llock" class="lock">Có mật khẩu</span></header>
-  <p>Mã phòng <output id="lcode"></output>, tự đóng sau <output id="lleft"></output> nếu chưa đua.</p>
+  <div class="row call"><p>Mã phòng <output id="lcode"></output>, tự đóng sau <output id="lleft"></output> nếu chưa đua.</p><button id="invite">Chép link mời</button></div>
   <p id="lhint"></p>
   <button id="lmap" class="mapcard" aria-label="Đổi bản đồ"></button>
   <div id="modes" class="row" role="group" aria-label="Kiểu chơi"></div>
   <div id="seats"></div>
   <div class="row small"><button id="fill">Thêm máy vào mọi chỗ trống</button><button id="clear">Bỏ hết máy</button></div>
-  <div class="row"><button id="start" class="big">Bắt đầu đua</button><button id="out">Rời phòng</button></div>
+  <div class="row last"><button id="start" class="big">Bắt đầu đua</button><button id="out">Rời phòng</button><div class="moods" role="group" aria-label="Biểu cảm"></div></div>
 </main>
 
 <section id="hud" hidden>
@@ -96,6 +105,7 @@
   <div id="flux"><div id="hint"></div>
 <div class="bar"><i></i></div><span>FLUX</span></div>
   <button id="pause" aria-label="Tạm dừng">II</button>
+  <div id="moods" class="moods" role="group" aria-label="Biểu cảm"></div>
   <div id="pad" hidden>
     <div class="steer"><b>A</b><i></i><b>D</b></div>
     <div class="btns">
@@ -151,6 +161,7 @@
   <div id="eteams"></div>
   <ol id="elist"></ol>
   <p id="ewait"></p>
+  <div class="moods" role="group" aria-label="Biểu cảm"></div>
   <div class="row"><button id="again" class="big">Đua lại</button><button id="tolobby">Về phòng chờ</button><button id="equit">Rời trận</button></div>
 </section>
 <script type="module" src="/src/main.ts"></script>

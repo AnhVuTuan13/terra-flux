@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { MOODS } from '../../shared/net.ts';
 import type { Mode, RoomInfo } from '../../shared/net.ts';
 import { angle, BALL, BEE, BOLT, hookTarget, LIFE, QUAKE, retired, SHIELD, speedOf, timeUp, TRAP, TUNE, TURBO, WALL, WALL_HALF, type Thing, type World } from '../../shared/sim.ts';
 import type { Track } from '../../shared/track.ts';
@@ -50,6 +51,10 @@ interface Rig {
   size: number;
   /** Lực va vừa nhận, tắt sau một khung hình. */
   hit: number;
+  /** Biểu cảm đang hiện trên đầu và đã hiện bao nhiêu giây. */
+  face: THREE.Sprite;
+  mood: number;
+  moodAge: number;
 }
 interface Block {
   g: THREE.Group;
@@ -83,6 +88,28 @@ function label(text: string, color: number): THREE.Sprite {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: true, transparent: true }));
   s.scale.set(2.6, 0.65, 1);
   return s;
+}
+
+/** Biểu cảm hiện chừng này giây. */
+const MOOD_S = 2.6;
+function faceMap(face: string): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const c = cv.getContext('2d')!;
+  c.fillStyle = '#fff';
+  c.strokeStyle = '#17324a';
+  c.lineWidth = 6;
+  c.beginPath();
+  c.arc(64, 64, 58, 0, 7);
+  c.fill();
+  c.stroke();
+  c.font = '76px system-ui, sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(face, 64, 70);
+  const map = new THREE.CanvasTexture(cv);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
 }
 
 const move = (x: number, y: number, z: number): THREE.Matrix4 => new THREE.Matrix4().makeTranslation(x, y, z);
@@ -140,6 +167,7 @@ export class RaceView {
   private readonly solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
   private readonly glass = new THREE.MeshPhysicalMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0.34, roughness: 0.08, clearcoat: 1, emissive: 0x3ac4ff, emissiveIntensity: 0.35, depthWrite: false });
   private readonly ball = new THREE.SphereGeometry(1.75, 24, 16);
+  private readonly faces = MOODS.map((m) => faceMap(m.face));
   private warned = -99;
   /** Chớp sáng của sấm, 0..1. */
   flash = 0;
@@ -209,7 +237,7 @@ export class RaceView {
     for (const q of this.blocks.values()) this.scene.remove(q.hold);
     this.blocks.clear();
     if (key === this.key) {
-      for (const r of this.rigs) Object.assign(r, { bumpAt: world.tick, hop: 0, hopV: 0, drift: 0, dead: 0, hook: 0, usedAt: world.tick, item: 0, spin: 0 });
+      for (const r of this.rigs) Object.assign(r, { bumpAt: world.tick, hop: 0, hopV: 0, drift: 0, dead: 0, hook: 0, usedAt: world.tick, item: 0, spin: 0, moodAge: 9 });
       this.show(true);
       return;
     }
@@ -231,12 +259,25 @@ export class RaceView {
       bubble.position.y = 0.95;
       bubble.visible = false;
       kart.root.add(bubble);
+      const face = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.faces[0]!, transparent: true }));
+      face.visible = false;
+      kart.root.add(face);
       const hold = new Hold();
       hold.add(kart.root);
       this.scene.add(hold, rope, tip);
-      return { kart, hold, rope, tip, label: tag, color, bumpAt: world.tick, hop: 0, hopV: 0, drift: 0, dead: 0, pitch: 0, hook: 0, bubble, usedAt: world.tick, item: 0, spin: 0, size: 1, hit: 0 };
+      return { kart, hold, rope, tip, label: tag, color, bumpAt: world.tick, hop: 0, hopV: 0, drift: 0, dead: 0, pitch: 0, hook: 0, bubble, usedAt: world.tick, item: 0, spin: 0, size: 1, hit: 0, face, mood: 0, moodAge: 9 };
     });
     this.show(true);
+  }
+
+  /** Hiện biểu cảm trên đầu một xe. */
+  mood(i: number, n: number): void {
+    const r = this.rigs[i];
+    const map = this.faces[n];
+    if (!r || !map) return;
+    r.face.material.map = map;
+    r.mood = n;
+    r.moodAge = 0;
   }
 
   show(on: boolean): void {
@@ -259,6 +300,7 @@ export class RaceView {
       r.bubble.removeFromParent();
       r.kart.dispose();
       r.label?.material.map?.dispose();
+      r.face.material.dispose();
     }
     this.rigs = [];
   }
@@ -323,8 +365,19 @@ export class RaceView {
       this.items(w, r, i, me, p, near);
       const push = c.boosting > 0 || c.mini > 0;
       const end = c.done || (late && !retired(c)) ? outcome(w, this.mode, i) : null;
-      const sad = !!end && isSad(end);
-      r.kart.update(dt, { steer: c.st, speed, drift: c.drift, boost: push, bump: Math.max(r.hit, c.spin ? 1 : 0), cheer: end ? !sad : wait && clock < INTRO.turn + 0.4 && (i === me || (i + Math.floor(clock * 1.4)) % 3 === 0), sad, cup: end === 'win' });
+      r.moodAge += dt;
+      const mood = r.moodAge < MOOD_S ? r.mood : -1;
+      r.face.visible = mood >= 0;
+      if (mood >= 0) {
+        // Bật ra, đứng yên rồi thu lại; xe ở xa thì to hơn để vẫn đọc được.
+        const pop = Math.min(1, r.moodAge * 7) * Math.min(1, (MOOD_S - r.moodAge) * 6);
+        r.face.scale.setScalar((i === me ? 0.9 : 1.5 + Math.min(near, 40) * 0.05) * pop);
+        // Của mình thì nằm cạnh đầu, khỏi che đường phía trước.
+        if (i === me) r.face.position.set(1.45, 1.9, 0);
+        else r.face.position.set(0, 4.5 + Math.min(near, 40) * 0.02, 0);
+      }
+      const sad = end ? isSad(end) : mood === 1;
+      r.kart.update(dt, { steer: c.st, speed, drift: c.drift, boost: push, bump: Math.max(r.hit, c.spin ? 1 : 0, mood === 2 ? 0.6 : 0), cheer: end ? !sad : mood === 0 || mood === 3 || (wait && clock < INTRO.turn + 0.4 && (i === me || (i + Math.floor(clock * 1.4)) % 3 === 0)), sad, cup: end === 'win' });
       if (i === me) {
         this.papers.update(dt, end === 'win' ? root.position : null);
         this.tip(this.papers.mesh, i);
