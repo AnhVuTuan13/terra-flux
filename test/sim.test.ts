@@ -2,17 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { think } from '../shared/bot.ts';
 import { MODES, pack, teamOf, teamScores, unpack, type Mode } from '../shared/net.ts';
 import { BALL, BEE, BOLT, BOOST, BRAKE, createWorld, DRIFT, GAS, HOOK, ITEM, LAPS, order, QUAKE, retire, SHIELD, speedOf, step, TRAP, TUNE, TURBO, WALL, type World } from '../shared/sim.ts';
-import { ANCHORS, along, CRATES, GAP, inGap, HALF_WIDTH, LENGTH, locate, pointAt } from '../shared/track.ts';
+import { spotAt, weatherAt, windAt } from '../shared/hazards.ts';
+import { MAP_IDS, type MapId } from '../shared/maps.ts';
+import { HALF_WIDTH, trackOf } from '../shared/track.ts';
+
+/** Phần lớn kiểm thử chạy trên bản đồ Mùa xuân. */
+const X = trackOf('xuan');
+const CRATES = X.crates;
+const ANCHORS = X.anchors;
+const GAP = X.gaps[0]!;
 
 /** Một thế giới đã xuất phát, xe 0 đặt tại (s, d) chạy dọc đường với tốc độ v. */
-function at(s: number, v: number, teams = [0], d = 0): World {
-  const w = createWorld(teams);
+function at(s: number, v: number, teams = [0], d = 0, map: MapId = 'xuan'): World {
+  const w = createWorld(teams, map);
   w.go = 0;
   put(w, 0, s, v, d);
   return w;
 }
 function put(w: World, i: number, s: number, v: number, d = 0): void {
-  const p = pointAt(s, d);
+  const p = trackOf(w.map).pointAt(s, d);
   Object.assign(w.cars[i]!, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, vx: Math.sin(p.yaw) * v, vz: Math.cos(p.yaw) * v, s, d });
 }
 function run(w: World, ticks: number, btn: number, steer = 0): void {
@@ -23,32 +31,56 @@ function run(w: World, ticks: number, btn: number, steer = 0): void {
   }
 }
 
-describe('đường đua', () => {
+describe.each(MAP_IDS)('đường đua %s', (id) => {
+  const T = trackOf(id);
+  const L = T.length;
   it('khép kín và không chồng lên chính nó', () => {
-    const a = pointAt(LENGTH - 0.01);
-    const b = pointAt(0);
+    const a = T.pointAt(L - 0.01);
+    const b = T.pointAt(0);
     expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(0.1);
     let near = Infinity;
-    for (let s = 0; s < LENGTH; s += 4) {
-      const m = pointAt(s);
-      for (let q = s + 60; q < LENGTH; q += 4) {
-        if (Math.abs(along(q, s)) < 60) continue;
-        const n = pointAt(q);
+    for (let s = 0; s < L; s += 4) {
+      const m = T.pointAt(s);
+      for (let q = s + 60; q < L; q += 4) {
+        if (Math.abs(T.along(q, s)) < 60) continue;
+        const n = T.pointAt(q);
         near = Math.min(near, Math.hypot(m.x - n.x, m.z - n.z));
       }
     }
     expect(near).toBeGreaterThan(HALF_WIDTH * 2 + 8);
   });
   it('locate là phép ngược của pointAt', () => {
-    for (let s = 0; s < LENGTH; s += 7.3) {
+    for (let s = 0; s < L; s += 7.3) {
       for (const d of [-6, 0, 6]) {
-        const p = pointAt(s, d);
-        const r = locate(p.x, p.z, s + 3);
+        const p = T.pointAt(s, d);
+        const r = T.locate(p.x, p.z, s + 3);
         // Chỗ nối thẳng với cua: mẫu cách 2 m nên lệch tối đa 1 m × 6 / 25.
-        expect(Math.abs(along(r.s, s))).toBeLessThan(0.25);
+        expect(Math.abs(T.along(r.s, s))).toBeLessThan(0.25);
         expect(Math.abs(r.d - d)).toBeLessThan(0.1);
       }
     }
+  });
+  it('đồ, vùng và chướng ngại nằm trên đường, xa vực và xa vạch xuất phát', () => {
+    const clear = (s: number, len = 0): void => {
+      for (const g of T.gaps) expect(s + len < g.from - 14 || s - len > g.to + 3).toBe(true);
+      expect(s - len).toBeGreaterThan(25);
+      expect(s + len).toBeLessThan(L - 42);
+    };
+    for (const c of T.crates) clear(c.s);
+    for (const z of T.zones) clear(z.s, z.len);
+    for (const h of T.hazards) for (const s of [h.s, h.s + (h.run ?? 0)]) clear(s, h.len);
+  });
+  it('xe máy đua hết trận, có trúng chướng ngại nhưng không quá nhiều', () => {
+    const w = createWorld([0, 1, 2, 3, 4, 5, 6, 7], id);
+    let hits = 0;
+    while (w.tick < 60 * 200 && w.cars.some((c) => !c.done)) {
+      w.cars.forEach((_, i) => think(w, i, i / 8));
+      step(w);
+      hits += w.cars.filter((c) => c.bumpAt === w.tick && c.bump === 14 && c.spin >= TUNE.spin - 1).length;
+    }
+    expect(w.cars.every((c) => c.done > 0)).toBe(true);
+    expect(hits / 8).toBeGreaterThan(0.5);
+    expect(hits / 8).toBeLessThan(8);
   });
 });
 
@@ -129,13 +161,13 @@ describe('vực', () => {
       run(w, 1, GAS | HOOK);
       expect(w.cars[0]!.dead).toBe(0);
     }
-    expect(along(w.cars[0]!.s, GAP.to)).toBeGreaterThan(0);
+    expect(X.along(w.cars[0]!.s, GAP.to)).toBeGreaterThan(0);
   });
   it('rơi thì được đặt lại bên kia', () => {
     const w = at(GAP.from - 45, 20);
     run(w, 60 * 8, GAS);
     expect(w.cars[0]!.dead).toBe(0);
-    expect(along(w.cars[0]!.s, GAP.to)).toBeGreaterThan(0);
+    expect(X.along(w.cars[0]!.s, GAP.to)).toBeGreaterThan(0);
   });
 });
 
@@ -145,7 +177,7 @@ describe('móc kéo và đồ', () => {
       const w = at(a.from + 1, 29, [0], 1);
       run(w, 1, GAS);
       let low = 99;
-      for (let i = 0; i < 300 && along(a.to, w.cars[0]!.s) > 0; i++) {
+      for (let i = 0; i < 300 && X.along(a.to, w.cars[0]!.s) > 0; i++) {
         run(w, 1, GAS | HOOK);
         low = Math.min(low, Math.hypot(w.cars[0]!.vx, w.cars[0]!.vz));
       }
@@ -244,7 +276,7 @@ describe('móc kéo và đồ', () => {
     }
   });
   it('hộp quà cho đồ, chờ một nhịp mới dùng được; đua một mình thì luôn ra tăng tốc', () => {
-    for (const q of CRATES) expect(inGap(q.s)).toBe(false);
+    for (const q of CRATES) expect(X.inGap(q.s)).toBe(false);
     const w = at(CRATES[2]!.s - 10, 25);
     run(w, 40, GAS | ITEM);
     const c = w.cars[0]!;
@@ -284,6 +316,121 @@ describe('móc kéo và đồ', () => {
   });
 });
 
+describe('chất riêng của từng bản đồ', () => {
+  /** Tick đầu tiên mà chướng ngại thứ i đang gây hại. */
+  const hotAt = (id: MapId, i: number, more: (q: { d: number; k: number }) => boolean = () => true): number => {
+    const T = trackOf(id);
+    for (let t = 60; ; t++) {
+      const q = spotAt(T, T.hazards[i]!, i, t);
+      if (q?.hot && more(q)) return t;
+    }
+  };
+  const meet = (id: MapId, i: number, shield = 0): World => {
+    const T = trackOf(id);
+    const t = hotAt(id, i, (q) => Math.abs(q.d) < 5);
+    const q = spotAt(T, T.hazards[i]!, i, t)!;
+    const w = at(q.s, 5, [0], q.d, id);
+    w.tick = t - 1;
+    w.cars[0]!.shield = shield;
+    run(w, 1, GAS);
+    return w;
+  };
+  it('vịt, tuyết, quái thú, lân, ma làm quay xe; khiên đỡ được', () => {
+    for (const [id, i] of [['xuan', 0], ['dong', 0], ['nui', 0], ['tet', 3], ['ma', 0]] as const) {
+      expect(meet(id, i).cars[0]!.spin).toBeGreaterThan(0);
+      const safe = meet(id, i, 300).cars[0]!;
+      expect([safe.spin, safe.shield]).toEqual([0, 0]);
+    }
+  });
+  it('mây dông làm chậm chứ không quay xe', () => {
+    const c = meet('troi', 0).cars[0]!;
+    expect(c.slow).toBeGreaterThan(0);
+    expect(c.spin).toBe(0);
+  });
+  it('sóng đẩy ngang xe về phía nó tràn tới', () => {
+    const T = trackOf('bien');
+    const t = hotAt('bien', 0);
+    const q = spotAt(T, T.hazards[0]!, 0, t)!;
+    const w = at(q.s - 5, 20, [0], 0, 'bien');
+    w.tick = t;
+    run(w, 20, GAS);
+    expect(w.cars[0]!.d * q.side).toBeGreaterThan(1.5);
+  });
+  it('băng trơn hơn đường thường, drift trên băng nạp nhiều hơn', () => {
+    const slide = (s: number): number => {
+      const T = trackOf('dong');
+      const w = at(s, 0, [0], 0, 'dong');
+      const p = T.pointAt(s);
+      Object.assign(w.cars[0]!, { vx: Math.sin(p.yaw + 0.5) * 12, vz: Math.cos(p.yaw + 0.5) * 12 });
+      run(w, 20, 0);
+      return Math.abs(w.cars[0]!.d);
+    };
+    expect(slide(0.305 * trackOf('dong').length)).toBeGreaterThan(slide(0.05 * trackOf('dong').length) + 0.5);
+  });
+  it('xuôi gió nhanh hơn ngược gió, ngang gió bị dạt', () => {
+    const T = trackOf('thu');
+    const p = T.pointAt(60);
+    const along: { push: number; v: number; d: number }[] = [];
+    for (let n = 0; n < 12; n++) {
+      const tick = Math.round(T.cycle * n + (13 + 4) * 60);
+      const [x, z] = windAt(T, weatherAt(T, tick));
+      const w = at(60, 28, [0], 0, 'thu');
+      w.tick = tick;
+      run(w, 60, GAS);
+      along.push({ push: x * Math.sin(p.yaw) + z * Math.cos(p.yaw), v: speedOf(w.cars[0]!), d: Math.abs(w.cars[0]!.d) });
+    }
+    along.sort((a, b) => a.push - b.push);
+    expect(along.at(-1)!.v).toBeGreaterThan(along[0]!.v + 3);
+    expect(Math.max(...along.map((q) => q.d))).toBeGreaterThan(2);
+  });
+  it('đổ dốc ở Đồi núi nhanh hơn leo dốc', () => {
+    const T = trackOf('nui');
+    const go = (u: number): number => {
+      const w = at(u * T.length, 28, [0], 0, 'nui');
+      w.tick = 30;
+      w.cars[0]!.safe = 999;
+      run(w, 40, GAS);
+      return speedOf(w.cars[0]!);
+    };
+    expect(go(0.23)).toBeGreaterThan(go(0.05) + 3);
+  });
+  it('trên trời: ra khỏi mép không rào thì rơi rồi được đặt lại; quãng có rào thì không rơi', () => {
+    const T = trackOf('troi');
+    const [a] = T.def.open![1]!;
+    const fall = (s: number): boolean => {
+      const w = at(s, 20, [0], 6, 'troi');
+      let fell = false;
+      for (let i = 0; i < 400; i++) {
+        run(w, 1, GAS, i < 60 ? 1 : 0);
+        fell ||= w.cars[0]!.dead > 0;
+      }
+      expect(w.cars[0]!.dead).toBe(0);
+      expect(Math.abs(w.cars[0]!.d)).toBeLessThan(HALF_WIDTH);
+      return fell;
+    };
+    expect(fall(a * T.length + 5)).toBe(true);
+    expect(fall(30)).toBe(false);
+  });
+  it('lì xì cho Flux và phóng nhanh; sao chỉ có ban đêm; kẹo thường tốt, đôi khi chậm', () => {
+    const grab = (id: MapId, tick: number): World['cars'][number] => {
+      const T = trackOf(id);
+      const q = T.crates.find((c) => c.treat)!;
+      const w = at(q.s - 0.5, 10, [0], q.d, id);
+      w.tick = tick;
+      step(w);
+      return w.cars[0]!;
+    };
+    const money = grab('tet', 10);
+    expect(money.flux).toBeGreaterThan(55);
+    expect(money.mini).toBeGreaterThan(0.4);
+    expect(grab('troi', 100).flux).toBeLessThan(40);
+    expect(grab('troi', 26 * 60).flux).toBeGreaterThan(55);
+    const bad = Array.from({ length: 200 }, (_, i) => grab('ma', i * 3)).filter((c) => c.slow > 0).length;
+    expect(bad).toBeGreaterThan(30);
+    expect(bad).toBeLessThan(90);
+  });
+});
+
 describe('cả trận', () => {
   it.each(Object.keys(MODES) as Mode[])('xe máy chạy hết trận, chế độ %s', (mode) => {
     const w = createWorld(Array.from({ length: MODES[mode].cars }, (_, i) => teamOf(mode, i)));
@@ -291,7 +438,7 @@ describe('cả trận', () => {
       w.cars.forEach((_, i) => think(w, i, i / 8));
       step(w);
     }
-    expect(w.cars.every((c) => c.done > 0 && c.prog >= LAPS * LENGTH)).toBe(true);
+    expect(w.cars.every((c) => c.done > 0 && c.prog >= LAPS * X.length)).toBe(true);
     const o = order(w);
     for (let i = 1; i < o.length; i++) expect(w.cars[o[i]!]!.done).toBeGreaterThanOrEqual(w.cars[o[i - 1]!]!.done);
   });
@@ -301,7 +448,7 @@ describe('cả trận', () => {
       w.cars.forEach((_, j) => think(w, j, 0.5));
       step(w);
     }
-    const c = unpack(JSON.parse(JSON.stringify(pack(w))));
+    const c = unpack(JSON.parse(JSON.stringify(pack(w))), w.map);
     for (let i = 0; i < 12; i++) {
       step(w);
       step(c);

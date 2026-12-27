@@ -1,16 +1,19 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { DRIVER_IDS, MODES, teamScores, type DriverId, type Mode } from '../../shared/net.ts';
+import { weatherAt, windAt } from '../../shared/hazards.ts';
+import { MAP_IDS, type MapId, type MapPick } from '../../shared/maps.ts';
+import { DRIVER_IDS, MODES, teamScores, type DriverId, type Mode, type RoomRow } from '../../shared/net.ts';
 import { BEE, BRAKE, DRIFT, DT, GAS, hookTarget, LAPS, order, retired, speedOf, WALL, type World } from '../../shared/sim.ts';
-import { ANCHORS, along, GAP, inGap, LENGTH, pointAt } from '../../shared/track.ts';
+import type { Track } from '../../shared/track.ts';
 import { Sound } from './audio.ts';
 import { DRIVERS } from './drivers.ts';
 import { Input } from './input.ts';
 import { ITEMS } from './items.ts';
 import { Kart } from './kart.ts';
 import { Link } from './link.ts';
+import { mapCard, mapName } from './mapcard.ts';
 import { colorOf, RaceView, TEAM_COLORS } from './race.ts';
-import { buildScenery } from './scenery.ts';
+import { Scenery } from './scenery.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 const css = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
@@ -23,20 +26,28 @@ renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 0.95;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x8fd6f7);
-scene.fog = new THREE.Fog(0xb9e6f7, 130, 430);
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.5;
-const sun = new THREE.DirectionalLight(0xfff0d0, 2.7);
+const sun = new THREE.DirectionalLight();
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 130 });
 sun.shadow.normalBias = 0.05;
 scene.add(sun, sun.target);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 900);
-const scenery = buildScenery(scene);
 const sound = new Sound();
-const view = new RaceView(scene, scenery, sound);
+const view = new RaceView(scene, sound);
+let scenery!: Scenery;
+let T!: Track;
+/** Đổi cảnh sang bản đồ khác; đang đúng bản đồ rồi thì thôi. */
+function travel(id: MapId): void {
+  if (scenery?.T.id === id) return;
+  scenery?.dispose();
+  scenery = new Scenery(scene, sun, id);
+  T = scenery.T;
+  view.place(scenery);
+  measure();
+  stand();
+}
 const link = new Link();
 const input = new Input($('pad'));
 
@@ -55,14 +66,17 @@ const nameBox = $<HTMLInputElement>('name');
 nameBox.value = localStorage.getItem('tf-name') ?? '';
 nameBox.placeholder = 'Tay đua';
 let shown: Kart | null = null;
+function stand(): void {
+  const p = T.pointAt(12);
+  shown?.root.position.set(p.x, p.y, p.z);
+}
 function pick(id: DriverId): void {
   driver = id;
   localStorage.setItem('tf-driver', id);
   for (const b of $('who').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.id === id));
   shown?.root.removeFromParent();
   shown = new Kart(id);
-  const p = pointAt(12);
-  shown.root.position.set(p.x, p.y, p.z);
+  stand();
   scene.add(shown.root);
 }
 for (const id of DRIVER_IDS) {
@@ -72,7 +86,6 @@ for (const id of DRIVER_IDS) {
   b.onclick = () => pick(id);
   $('who').append(b);
 }
-pick(driver);
 
 type Screen = 'menu' | 'lobby' | 'race';
 function go(to: Screen): void {
@@ -86,6 +99,10 @@ function go(to: Screen): void {
     view.show(false);
     pauseBox.close();
     sound.drive(0, false, false, false, false);
+  }
+  if (to === 'menu') {
+    if (place !== 'any') travel(place);
+    void refresh();
   }
 }
 const pauseBox = $<HTMLDialogElement>('menu2');
@@ -105,29 +122,165 @@ $('less').onclick = () => setBots(bots - 1);
 $('more').onclick = () => setBots(bots + 1);
 setBots(bots);
 
-function enter(extra: { join?: string; practice?: boolean; bots?: number }): void {
+// ---------- Bản đồ ----------
+let place = (localStorage.getItem('tf-map') as MapPick | null) ?? 'xuan';
+if (place !== 'any' && !MAP_IDS.includes(place)) place = 'xuan';
+const mapBox = $<HTMLDialogElement>('maps');
+/** Bảng chọn bản đồ dùng chung cho trang đầu, lúc tạo phòng và trong phòng chờ. */
+function chooseMap(now: MapPick, done: (m: MapPick) => void): void {
+  $('mapgrid').replaceChildren(
+    ...([...MAP_IDS, 'any'] as MapPick[]).map((id) => {
+      const b = mapCard(id);
+      b.setAttribute('aria-pressed', String(id === now));
+      b.onclick = () => {
+        mapBox.close();
+        done(id);
+      };
+      return b;
+    }),
+  );
+  mapBox.showModal();
+}
+function setPlace(m: MapPick): void {
+  place = m;
+  localStorage.setItem('tf-map', m);
+  $('mapnow').replaceChildren(...mapCard(m).childNodes);
+  if (m !== 'any') travel(m);
+}
+$('mapnow').onclick = () => chooseMap(place, setPlace);
+$('mapx').onclick = () => mapBox.close();
+
+// ---------- Vào trận, vào phòng ----------
+function enter(extra: { join?: string; pass?: string; room?: string; map?: MapPick; practice?: boolean; bots?: number }): void {
   sound.wake();
   note('');
   const name = nameBox.value.trim();
   localStorage.setItem('tf-name', name);
   link.open({ t: 'hello', name: name || 'Tay đua', driver, ...extra });
 }
-$('solo').onclick = () => enter({ practice: true, bots });
-$('create').onclick = () => enter({});
+$('solo').onclick = () => enter({ practice: true, bots, map: place });
+
+const makeBox = $<HTMLDialogElement>('make');
+$('create').onclick = () => {
+  $<HTMLInputElement>('rname').placeholder = nameBox.value.trim() ? `Phòng của ${nameBox.value.trim()}` : 'Phòng của tôi';
+  makeBox.showModal();
+};
+$('makex').onclick = () => makeBox.close();
+$<HTMLFormElement>('makef').onsubmit = (e) => {
+  e.preventDefault();
+  makeBox.close();
+  const room = $<HTMLInputElement>('rname');
+  enter({ room: room.value.trim() || room.placeholder, pass: $<HTMLInputElement>('rpass').value.trim(), map: place });
+};
+
+const passBox = $<HTMLDialogElement>('ask');
+let asking = '';
+function askPass(code: string, m: string): void {
+  asking = code;
+  $('askcode').textContent = code;
+  $('askm').textContent = m;
+  $<HTMLInputElement>('pass').value = '';
+  if (!passBox.open) passBox.showModal();
+}
+$('askx').onclick = () => passBox.close();
+$<HTMLFormElement>('askf').onsubmit = (e) => {
+  e.preventDefault();
+  const pass = $<HTMLInputElement>('pass').value.trim();
+  if (!pass) return;
+  passBox.close();
+  enter({ join: asking, pass });
+};
 $<HTMLFormElement>('join').onsubmit = (e) => {
   e.preventDefault();
-  const code = $<HTMLInputElement>('code').value.trim();
+  const code = $<HTMLInputElement>('code').value.trim().toUpperCase();
   if (code.length === 4) enter({ join: code });
   else note('Mã phòng gồm 4 chữ cái.');
 };
+
+const clock = (sec: number): string => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+const LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2.5" fill="currentColor"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+let rows: { row: RoomRow; until: number; time: HTMLElement }[] = [];
+let rowKey = '';
+function listRooms(list: RoomRow[]): void {
+  const now = performance.now();
+  // Chỉ dựng lại khi có gì đổi ngoài đồng hồ, để không mất chỗ đang bấm hay đang cuộn.
+  const key = JSON.stringify(list.map((r) => ({ ...r, left: 0 })));
+  if (key === rowKey && rows.length === list.length) {
+    rows.forEach((q, i) => (q.until = now + list[i]!.left * 1000));
+    return tickRooms();
+  }
+  rowKey = key;
+  $('empty').hidden = list.length > 0;
+  $('empty').textContent = 'Chưa có phòng nào. Bấm Tạo phòng để mở phòng đầu tiên.';
+  $('rcount').textContent = list.length ? String(list.length) : '';
+  rows = [];
+  $('list').replaceChildren(
+    ...list.map((r) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      const full = r.people >= r.max;
+      b.disabled = full || r.racing;
+      const name = document.createElement('strong');
+      name.textContent = r.name;
+      const code = document.createElement('code');
+      code.textContent = r.code;
+      const lock = document.createElement('span');
+      lock.className = 'lock';
+      if (r.locked) lock.innerHTML = LOCK;
+      lock.append(r.locked ? 'Có mật khẩu' : 'Vào tự do');
+      lock.classList.toggle('free', !r.locked);
+      const info = document.createElement('small');
+      info.textContent = `${mapName(r.pick)} · ${MODES[r.mode].label}`;
+      const seats = document.createElement('em');
+      seats.textContent = `${r.people}/${r.max}`;
+      const time = document.createElement('small');
+      time.className = 'time';
+      b.append(name, code, info, seats, lock, time);
+      b.onclick = () => (r.locked ? askPass(r.code, `${r.name} có mật khẩu.`) : enter({ join: r.code }));
+      li.append(b);
+      rows.push({ row: r, until: now + r.left * 1000, time });
+      return li;
+    }),
+  );
+  tickRooms();
+}
+function tickRooms(): void {
+  const now = performance.now();
+  for (const { row, until, time } of rows) {
+    const left = clock(Math.max(0, until - now) / 1000);
+    time.textContent = row.racing ? 'Đang đua' : row.people ? `Đang chờ, còn ${left}` : `Trống, còn ${left}`;
+  }
+}
+async function refresh(): Promise<void> {
+  if (document.body.dataset.screen !== 'menu' || document.hidden) return;
+  try {
+    const r = await fetch('/rooms');
+    listRooms((await r.json()) as RoomRow[]);
+  } catch {
+    rowKey = '';
+    rows = [];
+    $('list').replaceChildren();
+    $('empty').hidden = false;
+    $('empty').textContent = 'Không lấy được danh sách phòng. Đang thử lại.';
+  }
+}
+setInterval(() => void refresh(), 3000);
+document.addEventListener('visibilitychange', () => void refresh());
+let closeAt = 0;
+setInterval(() => {
+  tickRooms();
+  $('lleft').textContent = clock(Math.max(0, closeAt - performance.now()) / 1000);
+}, 1000);
+
 function leave(): void {
   link.close();
   go('menu');
 }
 $('out').onclick = $('quit').onclick = $('equit').onclick = leave;
-link.onError = (m) => {
+link.onError = (m, ask) => {
   leave();
-  note(m);
+  if (ask) askPass(ask, m);
+  else note(m);
 };
 link.onClose = () => {
   go('menu');
@@ -187,6 +340,15 @@ link.onRoom = () => {
   const people = r.seats.filter((s) => s.kind === 'man').length;
   const machines = r.seats.filter((s) => s.kind === 'bot').length;
   const spare = r.seats.length - people - machines;
+  if (r.pick !== 'any') travel(r.pick);
+  closeAt = performance.now() + r.left * 1000;
+  $('lleft').textContent = clock(r.left);
+  $('lname').textContent = r.name;
+  $('llock').hidden = !r.locked;
+  $('lmap').replaceChildren(...mapCard(r.pick).childNodes);
+  $<HTMLButtonElement>('lmap').disabled = !host;
+  $('lmap').onclick = () => chooseMap(r.pick, (map) => link.say({ t: 'map', map }));
+  if (mapBox.open && !host) mapBox.close();
   $('lcode').textContent = r.code;
   $('lhint').textContent = `${people} người${machines ? `, ${machines} máy` : ', không có máy'}. Gửi mã cho bạn bè để cùng vào; chỗ trống thì bỏ trống. ${host ? '' : 'Đợi chủ phòng bắt đầu.'}`;
   $('fill').hidden = !host || !spare;
@@ -241,9 +403,16 @@ for (const [id, on] of [['fill', true], ['clear', false]] as const) {
 
 // ---------- Bản đồ nhỏ ----------
 const map = $<HTMLCanvasElement>('map').getContext('2d')!;
-const pts = Array.from({ length: Math.ceil(LENGTH / 4) }, (_, i) => ({ ...pointAt(i * 4), hole: inGap(i * 4) }));
-const box = { x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)), z0: Math.min(...pts.map((p) => p.z)), z1: Math.max(...pts.map((p) => p.z)) };
-const scale = Math.min(180 / (box.x1 - box.x0), 280 / (box.z1 - box.z0));
+let pts: { x: number; z: number; hole: boolean }[] = [];
+const box = { x0: 0, x1: 1, z0: 0, z1: 1 };
+let scale = 1;
+function measure(): void {
+  pts = Array.from({ length: Math.ceil(T.length / 4) }, (_, i) => ({ ...T.pointAt(i * 4), hole: T.inGap(i * 4) }));
+  const xs = pts.map((p) => p.x);
+  const zs = pts.map((p) => p.z);
+  Object.assign(box, { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) });
+  scale = Math.min(170 / (box.x1 - box.x0), 270 / (box.z1 - box.z0));
+}
 // Trục x ngược để phải trên bản đồ là phải khi nhìn từ trên xuống.
 const px = (x: number): number => 100 - (x - (box.x0 + box.x1) / 2) * scale;
 const pz = (z: number): number => 150 - (z - (box.z0 + box.z1) / 2) * scale;
@@ -294,7 +463,7 @@ function hud(w: World, me: number): void {
   const o = order(w);
   $('rank').children[0]!.textContent = String(o.indexOf(me) + 1);
   $('rank').children[1]!.textContent = `/${w.cars.length}`;
-  const lap = Math.min(LAPS, Math.max(1, Math.floor(c.prog / LENGTH) + 1));
+  const lap = Math.min(LAPS, Math.max(1, Math.floor(c.prog / T.length) + 1));
   $('lap').textContent = `Vòng ${lap}/${LAPS} · ${time(Math.max(0, (c.done || w.tick) - w.go)).slice(0, -1)}`;
   $('rank').hidden = w.cars.length < 2;
   if (lap > lastLap && lastLap) {
@@ -313,7 +482,7 @@ function hud(w: World, me: number): void {
   lastCount = left;
 
   const t = c.hook || w.tick < w.go ? null : hookTarget(w, me);
-  const toGap = along(GAP.from, c.s);
+  const toGap = T.gapAhead(c.s);
   // Phím ảo cũng ghi các ký tự này nên lời nhắc dùng chung được.
   const [boostKey, itemKey, hookKey] = ['J', 'K', 'L'];
   skill('boost', c.flux > 4, c.boosting > 0);
@@ -324,9 +493,13 @@ function hud(w: World, me: number): void {
   $('m-right').classList.toggle('on', c.steer > 0.1);
   $('m-brake').classList.toggle('on', (c.btn & BRAKE) > 0);
   $('m-drift').classList.toggle('on', (c.btn & DRIFT) > 0);
+  const air = weatherAt(T, w.tick);
+  const phase = T.def.phases[air.i]!;
+  $('where').textContent = phase.name ? `${T.def.name} · ${phase.name} ${Math.ceil(air.left / 60)}` : T.def.name;
+  if (phase.name && air.t < 3 && w.tick > w.go) say(phase.note, false, 2600);
   let hint = '';
   if (c.done) hint = '';
-  else if (t) hint = `Giữ ${hookKey}: ${t.hook === 1 ? (ANCHORS[t.id]!.kind === 'sky' ? 'móc bóng bay qua vực' : 'móc bóng ôm cua') : 'cướp đà xe trước'}`;
+  else if (t) hint = `Giữ ${hookKey}: ${t.hook === 1 ? (T.anchors[t.id]!.kind === 'sky' ? 'móc bóng bay qua vực' : 'móc bóng ôm cua') : 'cướp đà xe trước'}`;
   else if (c.hook === 1) hint = 'Giữ để đu';
   else if (c.item && w.tick >= c.itemAt) hint = `${itemKey}: ${ITEMS[c.item]!.name}, ${ITEMS[c.item]!.tip}`;
   else if (c.flux > 70 && !c.boosting) hint = `Giữ ${boostKey}: tăng tốc`;
@@ -334,15 +507,18 @@ function hud(w: World, me: number): void {
 
   let text = '';
   let bad = false;
-  const danger = RaceView.danger(w, me);
-  const away = Math.cos(c.yaw - pointAt(c.s).yaw) < -0.3;
-  if (performance.now() < flash.until) ({ text, bad } = flash);
+  const danger = view.danger(w, me);
+  const wild = view.nature.danger(w, me);
+  const away = Math.cos(c.yaw - T.pointAt(c.s).yaw) < -0.3;
+  if (w.tick < w.go) text = `${T.def.name}: ${T.def.threat}`;
+  else if (performance.now() < flash.until) ({ text, bad } = flash);
   else if (away && !c.done) [text, bad] = ['Sai chiều!', true];
   else if (w.cars.some((q) => q.hook === 2 && q.hookId === me && q.team !== c.team)) [text, bad] = ['Bạn đang bị móc!', true];
-  else if (w.things.some((q) => q.kind === BEE && q.aim === me && along(c.s, q.s) > 0)) [text, bad] = ['Ong đang đuổi! Tăng tốc hoặc bật khiên', true];
-  else if (c.slow) [text, bad] = ['Trúng sấm, xe chạy chậm', true];
+  else if (w.things.some((q) => q.kind === BEE && q.aim === me && T.along(c.s, q.s) > 0)) [text, bad] = ['Ong đang đuổi! Tăng tốc hoặc bật khiên', true];
+  else if (c.slow) [text, bad] = ['Xe đang bị chậm', true];
+  else if (wild && (!danger || wild.far < danger.far)) [text, bad] = [`${wild.text} ${Math.round(wild.far)} m`, true];
   else if (danger) [text, bad] = [`${danger.kind === WALL ? 'Gờ chắn' : 'Vũng nhớt'} phía trước ${Math.round(danger.far)} m`, true];
-  else if (toGap > 0 && toGap < 80 && !c.hook) text = 'Vực phía trước: tăng tốc hoặc móc bóng';
+  else if (toGap < 80 && !c.hook) text = 'Vực phía trước: tăng tốc hoặc móc bóng';
   $('msg').textContent = text;
   $('msg').classList.toggle('bad', bad);
 
@@ -445,12 +621,12 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1);
   last = now;
   t += dt;
-  scenery.update(t);
   const w = link.world;
   const me = link.room?.you ?? 0;
   if (w && link.room?.racing) {
     if (begin) {
       begin = false;
+      travel(link.room.map);
       ended = false;
       endKey = '';
       lastCount = 9;
@@ -465,7 +641,7 @@ renderer.setAnimationLoop((now) => {
     if (acc >= DT) input.taken();
     for (; acc >= DT; acc -= DT) link.tick(i.btn, i.steer);
     const live = link.world!;
-    view.update(live, link.drawn(acc / DT, dt), me, dt, camera, sun);
+    view.update(live, acc / DT, link.drawn(acc / DT, dt), me, dt, camera, sun);
     const c = live.cars[me]!;
     sound.drive(speedOf(c), !!(c.btn & GAS), c.boosting > 0 || c.mini > 0, c.drift !== 0 && c.ground > 0, !c.dead);
     hud(live, me);
@@ -479,20 +655,20 @@ renderer.setAnimationLoop((now) => {
     }
   } else if (shown) {
     const k = shown.root;
-    k.rotation.y = pointAt(12).yaw + 0.35 + Math.sin(t * 0.4) * 0.5;
+    k.rotation.y = 0.35 + Math.sin(t * 0.4) * 0.5;
     shown.update(dt, { steer: Math.sin(t * 0.9) * 0.5, speed: 4, drift: 0, boost: false });
     const wide = innerWidth > 760;
     const p = k.position;
     camera.fov = 40;
     camera.position.set(p.x + 0.3, p.y + 2.1, p.z + (wide ? 8.2 : 9));
     camera.lookAt(p.x, p.y + (wide ? 1.25 : -0.6), p.z);
-    // Đẩy xe sang phải để bảng không che.
-    camera.clearViewOffset();
-    if (wide && !$('menu').hidden) camera.setViewOffset(innerWidth, innerHeight, -innerWidth * 0.17, 0, innerWidth, innerHeight);
+    camera.updateProjectionMatrix();
     sun.position.set(p.x + 14, p.y + 30, p.z + 24);
     sun.target.position.copy(p);
   }
-  if (w && link.room?.racing && camera.view?.enabled) camera.clearViewOffset();
+  const racing = !!(link.world && link.room?.racing);
+  const tick = racing ? link.world!.tick : -1;
+  scenery.update(t, dt, camera, tick, racing ? windAt(T, weatherAt(T, tick)) : [0, 0]);
   renderer.render(scene, camera);
   // Máy yếu: khung hình chậm kéo dài thì giảm độ nét, tối đa hai nấc.
   slow = dt > 1 / 42 ? slow + 1 : Math.max(0, slow - 2);
@@ -504,4 +680,9 @@ renderer.setAnimationLoop((now) => {
   }
   if (++frames === 40) document.body.dataset.ready = '1';
 });
+// ---------- Mở đầu ----------
+setPlace(place);
+if (!scenery) travel('xuan');
+pick(driver);
+go('menu');
 Object.assign(window, { tf: { link, renderer, camera, view, sound } });

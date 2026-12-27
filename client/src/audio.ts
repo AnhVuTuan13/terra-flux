@@ -127,6 +127,20 @@ export class Sound {
     this.tone(120, 34, 0.8, 0.5, 'sawtooth');
     this.hiss(3200, 160, 0.7, 0.7);
   }
+  zap(k: number): void {
+    if (k <= 0) return;
+    this.tone(1400, 60, 0.35, 0.4 * k, 'sawtooth');
+    this.hiss(4200, 200, 0.5, 0.7 * k);
+  }
+  wave(k: number): void {
+    if (k > 0) this.hiss(260, 1500, 1.1, 0.7 * k);
+  }
+  pop(k: number): void {
+    if (k > 0) this.hiss(1800 + Math.random() * 1600, 500, 0.07, 0.8 * k);
+  }
+  treat(good: boolean): void {
+    (good ? [784, 1047, 1319] : [420, 330, 240]).forEach((f, i) => this.tone(f, f, 0.08, 0.18, good ? 'triangle' : 'square', i * 0.05));
+  }
   spin(k: number): void {
     if (k > 0) [900, 700, 540, 400].forEach((f, i) => this.tone(f, f * 0.7, 0.12, 0.25 * k, 'triangle', i * 0.1));
   }

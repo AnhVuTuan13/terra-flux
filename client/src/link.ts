@@ -18,7 +18,7 @@ export class Link {
   world: World | null = null;
   ping = 0;
   onRoom: () => void = () => {};
-  onError: (m: string) => void = () => {};
+  onError: (m: string, ask?: string) => void = () => {};
   onClose: () => void = () => {};
   private ws: WebSocket | null = null;
   private seq = 0;
@@ -70,14 +70,14 @@ export class Link {
       this.onRoom();
     } else if (m.t === 'w') this.sync(m.a, m.w);
     else if (m.t === 'pong') this.ping = performance.now() - m.c;
-    else this.onError(m.m);
+    else this.onError(m.m, m.ask);
   }
 
   private sync(ack: number, p: Packed): void {
     const me = this.room?.you;
     if (me === undefined || !this.room?.racing) return;
     const old = this.world && p.k > 2 ? poses(this.world) : null;
-    const w = unpack(p);
+    const w = unpack(p, this.room.map);
     this.pending = this.pending.filter((i) => i.q > ack);
     if (this.pending.length > 90) this.pending = [];
     this.from = poses(w);

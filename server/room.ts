@@ -1,5 +1,6 @@
 import { think } from '../shared/bot.ts';
-import { DRIVER_IDS, MODES, pack, teamOf, type ClientMsg, type DriverId, type Mode, type RoomInfo, type Seat, type ServerMsg } from '../shared/net.ts';
+import { MAP_IDS, type MapId, type MapPick } from '../shared/maps.ts';
+import { DRIVER_IDS, MODES, NAME_MAX, pack, PASS_MAX, ROOM_NAME_MAX, teamOf, type ClientMsg, type DriverId, type Mode, type RoomInfo, type RoomRow, type Seat, type ServerMsg } from '../shared/net.ts';
 import { createWorld, retire, step, type World } from '../shared/sim.ts';
 
 export interface Player {
@@ -19,23 +20,78 @@ const BOT_NAMES = ['Bống', 'Tí', 'Mít', 'Na', 'Bơ', 'Sóc', 'Cốm', 'Bin']
 const QUEUE_GOAL = 2;
 /** Người cuối còn chừng này thời gian sau khi người đầu tiên về đích. */
 const GRACE = 40 * 60;
+/** Quá nhiều lần sai mật khẩu trong một phút thì phòng tạm không nhận mật khẩu. */
+const MAX_WRONG = 15;
+
+export interface RoomOptions {
+  name?: string;
+  pass?: string;
+  map?: MapPick;
+  practice?: boolean;
+  bots?: number;
+  /** Phòng trống và phòng chờ sống được bao lâu, mili giây. */
+  emptyMs: number;
+  waitMs: number;
+}
 
 export class Room {
   mode: Mode = 'solo';
   readonly players: Player[] = [];
   world: World | null = null;
   readonly code: string;
-  private readonly practice: boolean;
+  readonly name: string;
+  private readonly opt: RoomOptions;
+  private pick: MapPick;
+  private map: MapId = 'xuan';
+  /** Lúc phòng bắt đầu trống hoặc bắt đầu chờ; 0 là đang đua. */
+  private since = performance.now();
+  private wrong: number[] = [];
   /** Những chỗ chủ phòng đã đặt máy. */
   private readonly bots = new Set<number>();
   /** Các xe của trận đang chạy, theo thứ tự trong world. */
   private grid: Seat[] = [];
   private race = 0;
 
-  constructor(code: string, practice: boolean, bots = 0) {
+  constructor(code: string, opt: RoomOptions) {
     this.code = code;
-    this.practice = practice;
-    for (let i = 1; i <= Math.min(bots, MODES.solo.cars - 1); i++) this.bots.add(i);
+    this.opt = opt;
+    this.name = opt.name || `Phòng ${code}`;
+    this.pick = opt.map ?? 'xuan';
+    for (let i = 1; i <= Math.min(opt.bots ?? 0, MODES.solo.cars - 1); i++) this.bots.add(i);
+  }
+
+  /** Mật khẩu đúng thì trả về null, sai thì trả về lời báo. */
+  refuse(pass = ''): string | null {
+    if (!this.opt.pass) return null;
+    const now = performance.now();
+    this.wrong = this.wrong.filter((t) => now - t < 60_000);
+    if (this.wrong.length >= MAX_WRONG) return 'Phòng này bị nhập sai mật khẩu quá nhiều, đợi một phút.';
+    if (pass === this.opt.pass) return null;
+    if (pass) this.wrong.push(now);
+    return pass ? 'Sai mật khẩu.' : 'Phòng này có mật khẩu.';
+  }
+
+  /** Mili giây còn lại trước khi phòng tự đóng; vô hạn khi đang đua. */
+  left(): number {
+    if (!this.since) return Infinity;
+    return this.since + (this.players.length ? this.opt.waitMs : this.opt.emptyMs) - performance.now();
+  }
+
+  /** Dòng trong danh sách phòng; phòng đua một mình thì không hiện. */
+  row(): RoomRow | null {
+    if (this.opt.practice) return null;
+    const racing = !!this.world && !this.over();
+    return { code: this.code, name: this.name, locked: !!this.opt.pass, mode: this.mode, pick: this.pick, people: this.players.length, max: MODES[this.mode].cars, racing, left: racing ? 0 : this.seconds() };
+  }
+  private seconds(): number {
+    const v = this.left();
+    return Number.isFinite(v) ? Math.max(0, Math.round(v / 1000)) : 0;
+  }
+
+  /** Về phòng chờ; đồng hồ 10 phút tính lại từ đây. */
+  lobby(): void {
+    if (this.world) this.since = performance.now();
+    this.world = null;
   }
 
   get full(): boolean {
@@ -43,9 +99,11 @@ export class Room {
   }
 
   add(p: Player): void {
+    // Người đầu tiên quay lại phòng trống thì tính giờ chờ mới.
+    if (!this.players.length) this.since = performance.now();
     this.sit(p, this.free());
     this.players.push(p);
-    if (this.practice) this.start();
+    if (this.opt.practice) this.start();
     else this.tell();
   }
 
@@ -57,7 +115,9 @@ export class Room {
       retire(this.world.cars[p.car]!);
       this.grid[p.car]!.kind = 'none';
     }
-    if (this.players.length) this.tell();
+    if (this.players.length) return this.tell();
+    this.world = null;
+    this.since = performance.now();
   }
 
   handle(p: Player, m: ClientMsg): void {
@@ -68,7 +128,11 @@ export class Room {
     }
     if (m.t === 'start' && host && (!this.world || this.over())) return this.start();
     if (m.t === 'lobby' && host && this.world && this.over()) {
-      this.world = null;
+      this.lobby();
+      return this.tell();
+    }
+    if (m.t === 'map' && host && (!this.world || this.over())) {
+      this.pick = m.map;
       return this.tell();
     }
     if (this.world) return;
@@ -98,6 +162,8 @@ export class Room {
   tick(): void {
     const w = this.world;
     if (!w) return;
+    // Đua xong mà không ai bấm gì thì cũng là đang chờ.
+    if (!this.since && this.over()) this.since = performance.now();
     for (const p of this.players) {
       const c = w.cars[p.car]!;
       p.fat = p.queue.length > QUEUE_GOAL + 1 ? p.fat + 1 : 0;
@@ -125,7 +191,10 @@ export class Room {
   private start(): void {
     this.race++;
     this.grid = this.seats().filter((s) => s.kind !== 'none');
-    this.world = createWorld(this.grid.map((s) => s.team));
+    const others = MAP_IDS.filter((m) => m !== this.map || this.race === 1);
+    this.map = this.pick === 'any' ? others[Math.floor(Math.random() * others.length)]! : this.pick;
+    this.world = createWorld(this.grid.map((s) => s.team), this.map);
+    this.since = 0;
     for (const p of this.players) {
       p.car = this.grid.findIndex((s) => s.slot === p.slot);
       p.queue = [];
@@ -158,7 +227,7 @@ export class Room {
     const seats = this.world ? this.grid : this.seats();
     const at = (p: Player): number => (this.world ? p.car : p.slot);
     for (const p of this.players) {
-      const room: RoomInfo = { code: this.practice ? '' : this.code, mode: this.mode, seats, you: at(p), host: at(this.players[0]!), racing: !!this.world, race: this.race };
+      const room: RoomInfo = { code: this.opt.practice ? '' : this.code, name: this.name, pick: this.pick, map: this.map, locked: !!this.opt.pass, left: this.seconds(), mode: this.mode, seats, you: at(p), host: at(this.players[0]!), racing: !!this.world, race: this.race };
       p.send({ t: 'room', room });
     }
   }
@@ -173,16 +242,31 @@ export function parse(raw: string): ClientMsg | null {
     return null;
   }
   if (typeof m !== 'object' || m === null) return null;
+  const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/[\p{C}]/gu, '').trim().slice(0, max) : '');
+  const place = (v: unknown): v is MapPick => v === 'any' || MAP_IDS.includes(v as MapId);
   const int = (v: unknown, max: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
   switch (m.t) {
     case 'hello': {
       if (typeof m.name !== 'string' || !DRIVER_IDS.includes(m.driver as DriverId)) return null;
-      const name = m.name.replace(/[\p{C}]/gu, '').trim().slice(0, 14) || 'Tay đua';
-      const join = typeof m.join === 'string' ? m.join.trim().toUpperCase().slice(0, 4) : undefined;
-      return { t: 'hello', name, driver: m.driver as DriverId, practice: m.practice === true, bots: int(m.bots, 7) ? m.bots : 0, ...(join && { join }) };
+      const join = text(m.join, 4).toUpperCase();
+      const pass = text(m.pass, PASS_MAX);
+      const room = text(m.room, ROOM_NAME_MAX);
+      return {
+        t: 'hello',
+        name: text(m.name, NAME_MAX) || 'Tay đua',
+        driver: m.driver as DriverId,
+        practice: m.practice === true,
+        bots: int(m.bots, 7) ? m.bots : 0,
+        ...(join && { join }),
+        ...(pass && { pass }),
+        ...(room && { room }),
+        ...(place(m.map) && { map: m.map }),
+      };
     }
     case 'mode':
       return typeof m.mode === 'string' && Object.hasOwn(MODES, m.mode) ? { t: 'mode', mode: m.mode as Mode } : null;
+    case 'map':
+      return place(m.map) ? { t: 'map', map: m.map } : null;
     case 'seat':
       return int(m.slot, 7) ? { t: 'seat', slot: m.slot } : null;
     case 'bot':

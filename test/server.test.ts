@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import type { ClientMsg, Packed, RoomInfo, ServerMsg } from '../shared/net.ts';
+import type { ClientMsg, Packed, RoomInfo, RoomRow, ServerMsg } from '../shared/net.ts';
 import { startServer, type Running } from '../server/server.ts';
 
 let server: Running;
@@ -16,8 +16,8 @@ class Client {
   err = '';
   bytes = 0;
   readonly ws: WebSocket;
-  constructor() {
-    this.ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws`);
+  constructor(port = server.port) {
+    this.ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
     this.ws.on('message', (d) => {
       const raw = d.toString();
       const m = JSON.parse(raw) as ServerMsg;
@@ -44,10 +44,10 @@ const until = async (f: () => boolean): Promise<void> => {
     await new Promise((r) => setTimeout(r, 5));
   }
 };
-async function join(name: string, code?: string): Promise<Client> {
-  const c = new Client();
+async function join(name: string, code?: string, more: Partial<Extract<ClientMsg, { t: 'hello' }>> = {}, port = server.port): Promise<Client> {
+  const c = new Client(port);
   await c.open();
-  c.say({ t: 'hello', name, driver: 'cao', ...(code && { join: code }) });
+  c.say({ t: 'hello', name, driver: 'cao', ...(code && { join: code }), ...more });
   await until(() => !!c.room || !!c.err);
   return c;
 }
@@ -134,4 +134,76 @@ it('đua ngay một mình thì vào trận luôn', async () => {
   expect(a.world!.c).toHaveLength(4);
   expect(a.room!.race).toBe(1);
   a.ws.close();
+});
+
+const rooms = async (port = server.port): Promise<RoomRow[]> => (await fetch(`http://127.0.0.1:${port}/rooms`)).json() as Promise<RoomRow[]>;
+
+it('danh sách phòng: tên, khóa, số người; không lộ mật khẩu, không hiện phòng đua một mình', async () => {
+  const a = await join('A', undefined, { room: 'Hội đua đêm', pass: 'bimat', map: 'ma' });
+  const b = await join('B', undefined, { room: 'Ai cũng vào' });
+  const solo = await join('S', undefined, { practice: true });
+  const list = await rooms();
+  const mine = list.find((r) => r.code === a.room!.code)!;
+  expect(mine).toMatchObject({ name: 'Hội đua đêm', locked: true, people: 1, max: 8, racing: false, pick: 'ma' });
+  expect(mine.left).toBeGreaterThan(590);
+  expect(list.find((r) => r.code === b.room!.code)).toMatchObject({ name: 'Ai cũng vào', locked: false });
+  expect(JSON.stringify(list) + JSON.stringify(a.room)).not.toContain('bimat');
+  expect(list.some((r) => r.name.includes('S') && r.people === 1 && r.code === '')).toBe(false);
+  expect(list).toHaveLength((await rooms()).length);
+
+  expect((await join('C', a.room!.code)).err).toContain('có mật khẩu');
+  expect((await join('C', a.room!.code, { pass: 'sai' })).err).toContain('Sai mật khẩu');
+  const c = await join('C', a.room!.code, { pass: 'bimat' });
+  expect(c.room!.seats.filter((s) => s.kind === 'man')).toHaveLength(2);
+  a.say({ t: 'start' });
+  await until(() => !!a.world);
+  expect((await rooms()).find((r) => r.code === a.room!.code)).toMatchObject({ racing: true, left: 0 });
+  for (const q of [a, b, c, solo]) q.ws.close();
+});
+
+it('nhập sai mật khẩu quá nhiều thì phòng tạm khóa, mật khẩu đúng cũng phải đợi', async () => {
+  const a = await join('A', undefined, { pass: 'dung' });
+  for (let i = 0; i < 15; i++) (await join('X', a.room!.code, { pass: `sai${i}` })).ws.close();
+  expect((await join('X', a.room!.code, { pass: 'dung' })).err).toContain('đợi một phút');
+  a.ws.close();
+});
+
+it('chủ phòng đổi bản đồ; ngẫu nhiên thì mỗi trận một bản đồ khác', async () => {
+  const a = await join('A');
+  const b = await join('B', a.room!.code);
+  b.say({ t: 'map', map: 'ma' }); // không phải chủ phòng
+  a.say({ t: 'map', map: 'dong' });
+  await until(() => b.room!.pick === 'dong');
+  a.say({ t: 'start' });
+  await until(() => !!b.world);
+  expect(b.room!.map).toBe('dong');
+  b.ws.close();
+  a.ws.close();
+  const c = await join('C', undefined, { map: 'any' });
+  c.say({ t: 'start' });
+  await until(() => !!c.world);
+  expect(c.room!.map).not.toBe('any');
+  c.ws.close();
+});
+
+it('phòng trống và phòng chờ tự đóng đúng hạn; phòng đang đua thì không', async () => {
+  const quick = await startServer({ port: 0, host: '127.0.0.1', dir: '.', emptyMs: 400, waitMs: 900 });
+  const at = quick.port;
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const a = await join('A', undefined, { room: 'Chờ' }, at);
+  const b = await join('B', undefined, { room: 'Bỏ' }, at);
+  const c = await join('C', undefined, { room: 'Đua' }, at);
+  c.say({ t: 'start' });
+  b.ws.close();
+  await wait(150);
+  // Phòng vừa trống vẫn còn đó, vào lại được.
+  expect((await rooms(at)).map((r) => [r.name, r.people]).sort()).toEqual([['Bỏ', 0], ['Chờ', 1], ['Đua', 1]]);
+  const d = await join('D', b.room!.code, {}, at);
+  expect(d.room!.name).toBe('Bỏ');
+  d.ws.close();
+  await wait(700);
+  expect((await rooms(at)).some((r) => r.name === 'Bỏ')).toBe(false);
+  await until(() => a.err.includes('tự đóng'));
+  expect((await rooms(at)).map((r) => r.name)).toEqual(['Đua']);
+  await quick.close();
 });

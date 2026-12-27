@@ -11,7 +11,7 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5180,
-    proxy: { '/ws': { target: `ws://127.0.0.1:${process.env.PORT ?? 8795}`, ws: true } },
+    proxy: { '/ws': { target: `ws://127.0.0.1:${process.env.PORT ?? 8795}`, ws: true }, '/rooms': `http://127.0.0.1:${process.env.PORT ?? 8795}` },
   },
   test: { root: '.', include: ['test/**/*.test.ts'] },
 });

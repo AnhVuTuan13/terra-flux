@@ -1,4 +1,6 @@
-import { ANCHORS, CRATES, GAP, HALF_WIDTH, LENGTH, along, inGap, locate, pointAt, roadY, wrap } from './track.ts';
+import { roll, spotAt, weatherAt, windAt, type Spot } from './hazards.ts';
+import type { MapId, Phase } from './maps.ts';
+import { HALF_WIDTH, trackOf, type Track } from './track.ts';
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -73,6 +75,16 @@ export const TUNE = {
   beeTurn: 8,
   roll: 40,
   crateRest: 3 * TICK_RATE,
+  /** Riêng từng bản đồ. */
+  treatRest: 5 * TICK_RATE,
+  treatFlux: 28,
+  padTime: 0.75,
+  bloomFlux: 30,
+  mudTop: 9,
+  iceGrip: 0.22,
+  iceTop: 3,
+  wavePush: 9,
+  windTop: 1.3,
 };
 /** Thời gian tồn tại của vật trên đường, tính bằng tick. */
 export const LIFE: Record<number, number> = { [WALL]: 7 * TICK_RATE, [TRAP]: 20 * TICK_RATE, [BALL]: 2.4 * TICK_RATE, [BEE]: 5 * TICK_RATE };
@@ -141,6 +153,7 @@ export interface Thing {
   team: number;
 }
 export interface World {
+  map: MapId;
   tick: number;
   go: number;
   next: number;
@@ -153,20 +166,21 @@ export interface World {
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
 export const angle = (a: number): number => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
 
-export function createWorld(teams: number[]): World {
+export function createWorld(teams: number[], map: MapId = 'xuan'): World {
+  const T = trackOf(map);
   const cars = teams.map((team, i): Car => {
-    const s = wrap(-7 - i * 4.2);
+    const s = T.wrap(-7 - i * 4.2);
     const d = i % 2 ? 3.2 : -3.2;
-    const p = pointAt(s, d);
+    const p = T.pointAt(s, d);
     return {
-      x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0, yaw: p.yaw, yawV: 0, s, d, prog: s - LENGTH,
+      x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0, yaw: p.yaw, yawV: 0, s, d, prog: s - T.length,
       flux: 30, steer: 0, btn: 0, prev: 0, st: 0, drift: 0, driftT: 0, mini: 0,
       hook: 0, hookId: 0, hookL: 0, hookT: 0, hookCd: 0,
       item: 0, itemAt: 0, used: 0, usedAt: -99, spin: 0, safe: 0, shield: 0, slow: 0,
       bumpAt: -99, bump: 0, dead: 0, ground: 1, done: 0, slip: 0, boosting: 0, team,
     };
   });
-  return { tick: 0, go: COUNTDOWN, next: 1, cars, things: [], crates: CRATES.map(() => 0) };
+  return { map, tick: 0, go: COUNTDOWN, next: 1, cars, things: [], crates: T.crates.map(() => 0) };
 }
 
 /** Người chơi bỏ cuộc: xe biến khỏi đường và xếp cuối. */
@@ -192,9 +206,10 @@ export const speedOf = (c: Car): number => c.vx * Math.sin(c.yaw) + c.vz * Math.
 export function hookTarget(w: World, slot: number): { hook: 1 | 2; id: number } | null {
   const c = w.cars[slot]!;
   if (c.dead || c.done) return null;
-  for (let i = 0; i < ANCHORS.length; i++) {
-    const a = ANCHORS[i]!;
-    if (along(c.s, a.from) >= 0 && along(a.to, c.s) > 4) return { hook: 1, id: i };
+  const T = trackOf(w.map);
+  for (let i = 0; i < T.anchors.length; i++) {
+    const a = T.anchors[i]!;
+    if (T.along(c.s, a.from) >= 0 && T.along(a.to, c.s) > 4) return { hook: 1, id: i };
   }
   const fx = Math.sin(c.yaw);
   const fz = Math.cos(c.yaw);
@@ -251,10 +266,11 @@ function guard(c: Car): boolean {
 /** Đối thủ gần nhất phía trước trong tầm range mét, -1 là không có. */
 export function foeAhead(w: World, slot: number, range: number): number {
   const c = w.cars[slot]!;
+  const T = trackOf(w.map);
   let best = range;
   let id = -1;
   w.cars.forEach((o, i) => {
-    const gap = along(o.s, c.s);
+    const gap = T.along(o.s, c.s);
     if (o.team === c.team || o.dead || o.done || gap <= 2 || gap >= best) return;
     best = gap;
     id = i;
@@ -264,10 +280,11 @@ export function foeAhead(w: World, slot: number, range: number): number {
 
 /** Dùng món đang cầm; trả về false nếu lúc này chưa dùng được. */
 function use(w: World, slot: number): boolean {
+  const T = trackOf(w.map);
   const c = w.cars[slot]!;
   const put = (kind: number, ahead: number, v = 0, aim = -1): void => {
     const edge = kind === WALL ? HALF_WIDTH - WALL_HALF : HALF_WIDTH - 1.2;
-    w.things.push({ id: w.next++, kind, s: wrap(c.s + ahead), d: clamp(c.d, -edge, edge), v, aim, born: w.tick, slot, team: c.team });
+    w.things.push({ id: w.next++, kind, s: T.wrap(c.s + ahead), d: clamp(c.d, -edge, edge), v, aim, born: w.tick, slot, team: c.team });
   };
   switch (c.item) {
     case TURBO:
@@ -279,13 +296,13 @@ function use(w: World, slot: number): boolean {
     case WALL:
     case TRAP: {
       const back = c.item === WALL ? -5.5 : -3.6;
-      if (!c.ground || inGap(wrap(c.s + back))) return false;
+      if (!c.ground || T.inGap(T.wrap(c.s + back))) return false;
       put(c.item, back);
       break;
     }
     case BALL:
       // Bóng bay theo hướng đầu xe và nảy vào rào.
-      put(BALL, 2.6, clamp(Math.sin(pointAt(c.s).yaw - c.yaw), -0.6, 0.6) * TUNE.ballSpeed);
+      put(BALL, 2.6, clamp(Math.sin(T.pointAt(c.s).yaw - c.yaw), -0.6, 0.6) * TUNE.ballSpeed);
       break;
     case BEE:
       put(BEE, 2.6, 0, foeAhead(w, slot, 150));
@@ -308,14 +325,26 @@ function use(w: World, slot: number): boolean {
 }
 
 /** Xe đã về đích tự chạy chậm theo tim đường. */
-function cruise(c: Car): void {
-  const p = pointAt(c.s + 12, c.d * 0.8);
+function cruise(T: Track, c: Car): void {
+  const p = T.pointAt(c.s + 12, c.d * 0.8);
   const want = angle(Math.atan2(p.x - c.x, p.z - c.z) - c.yaw);
   c.steer = clamp(-want * 2.5, -1, 1);
   c.btn = speedOf(c) < 16 ? GAS : 0;
 }
 
-function drive(w: World, slot: number, rank: number): void {
+/** Vùng đặc biệt dưới bánh xe và thời tiết, gộp thành các hệ số cho nhịp này. */
+interface Air {
+  phase: Phase;
+  index: number;
+  wind: [number, number];
+  spots: (Spot | null)[];
+}
+function airOf(T: Track, tick: number): Air {
+  const q = weatherAt(T, tick);
+  return { phase: T.def.phases[q.i]!, index: q.i, wind: windAt(T, q), spots: T.hazards.map((h, i) => spotAt(T, h, i, tick)) };
+}
+
+function drive(w: World, T: Track, air: Air, slot: number, rank: number): void {
   const c = w.cars[slot]!;
   const held = c.spin ? 0 : c.btn;
   const wheel = c.spin ? 0 : c.steer;
@@ -342,7 +371,7 @@ function drive(w: World, slot: number, rank: number): void {
       c.hookT = 0;
       c.drift = 0;
       if (t.hook === 1) {
-        const a = ANCHORS[t.id]!;
+        const a = T.anchors[t.id]!;
         c.hookL = Math.hypot(a.x - c.x, a.z - c.z);
       } else c.flux -= TUNE.hookCost;
     } else c.hookCd = 12;
@@ -356,15 +385,46 @@ function drive(w: World, slot: number, rank: number): void {
   for (let i = 0; i < w.cars.length; i++) {
     const o = w.cars[i]!;
     if (i === slot || o.dead) continue;
-    const gap = along(o.s, c.s);
+    const gap = T.along(o.s, c.s);
     if (gap > 3 && gap < 15 && Math.abs(o.d - c.d) < 1.8 && vf0 > 18) c.slip = 1;
   }
   if (c.slip) c.flux = Math.min(MAX_FLUX, c.flux + 4 * DT);
 
+  // Đường của riêng bản đồ.
+  let grip = air.phase.grip ?? 1;
+  let charge = air.phase.flux ?? 1;
+  let extra = 0;
+  let shove = 0;
+  if (c.ground) {
+    for (const z of T.zones) {
+      if ((z.when && !z.when.includes(air.index)) || Math.abs(T.along(c.s, z.s)) > z.len || Math.abs(c.d - z.d) > z.wide) continue;
+      if (z.kind === 'pad') c.mini = Math.max(c.mini, TUNE.padTime);
+      else if (z.kind === 'mud') extra -= TUNE.mudTop;
+      else if (z.kind === 'bloom') c.flux = Math.min(MAX_FLUX, c.flux + TUNE.bloomFlux * DT);
+      else {
+        grip *= TUNE.iceGrip;
+        charge *= 2;
+        extra += TUNE.iceTop;
+      }
+    }
+    T.hazards.forEach((h, i) => {
+      const q = air.spots[i];
+      if (h.hit !== 'push' || !q?.hot || Math.abs(T.along(c.s, q.s)) > h.len!) return;
+      shove = q.side * TUNE.wavePush;
+      extra -= 4;
+    });
+    if (T.def.slope) extra -= clamp((T.roadY(c.s + 2) - T.roadY(c.s - 2)) / 4, -0.14, 0.14) * T.def.slope;
+  }
+  if (air.wind[0] || air.wind[1]) {
+    const p = T.pointAt(c.s);
+    extra += (air.wind[0] * Math.sin(p.yaw) + air.wind[1] * Math.cos(p.yaw)) * TUNE.windTop;
+    shove += -air.wind[0] * Math.cos(p.yaw) + air.wind[1] * Math.sin(p.yaw);
+  }
+
   c.boosting = held & BOOST && c.flux > (c.boosting ? 0 : 4) && !c.done ? 1 : 0;
   if (c.boosting) c.flux = Math.max(0, c.flux - TUNE.boostCost * DT);
   const push = c.boosting || c.mini > 0;
-  const top = (push ? TUNE.boostTop : TUNE.top) + (c.slip ? 2.5 : 0) + Math.min(5, rank) * 0.25 + (c.hook === 2 ? 7 : 0) - (c.slow ? TUNE.slowTop : 0);
+  const top = (push ? TUNE.boostTop : TUNE.top) + (c.slip ? 2.5 : 0) + Math.min(5, rank) * 0.25 + (c.hook === 2 ? 7 : 0) - (c.slow ? TUNE.slowTop : 0) + extra;
 
   // Drift.
   if (!c.drift && held & DRIFT && Math.abs(wheel) > 0.3 && vf0 > 14 && c.ground && !c.hook) {
@@ -384,7 +444,7 @@ function drive(w: World, slot: number, rank: number): void {
   if (c.hook === 1) {
     const vy = Math.atan2(c.vx, c.vz);
     turn = Math.hypot(c.vx, c.vz) > 5 ? angle(vy - c.yaw) * 9 : 0;
-    if (ANCHORS[c.hookId]!.kind === 'sky') turn = angle(pointAt(c.s).yaw - c.yaw) * 4;
+    if (T.anchors[c.hookId]!.kind === 'sky') turn = angle(T.pointAt(c.s).yaw - c.yaw) * 4;
   }
   c.yawV += (turn - c.yawV) * DT * TUNE.yawIn;
   c.yaw += c.yawV * DT;
@@ -400,7 +460,7 @@ function drive(w: World, slot: number, rank: number): void {
     else if (!(held & BRAKE)) vf -= clamp(vf, -1, 1) * 5 * DT;
     if (held & BRAKE) vf = vf > 0 ? Math.max(0, vf - TUNE.brake * DT) : Math.max(-TUNE.reverse, vf - 14 * DT);
     const before = Math.hypot(vf, vr);
-    vr *= Math.exp(-(c.drift ? TUNE.driftGrip : TUNE.grip) * DT);
+    vr *= Math.exp(-(c.drift ? TUNE.driftGrip : TUNE.grip * grip) * DT);
     const after = Math.hypot(vf, vr);
     // Giữ gần hết đà khi trượt: đuôi văng nhưng xe không đứng lại.
     if (after > 1 && vf > 0) {
@@ -412,37 +472,43 @@ function drive(w: World, slot: number, rank: number): void {
   }
   if (c.drift && c.ground) {
     c.driftT += DT;
-    c.flux = Math.min(MAX_FLUX, c.flux + TUNE.driftFlux * DT * clamp(Math.abs(vr) / 7, 0.3, 1));
+    c.flux = Math.min(MAX_FLUX, c.flux + TUNE.driftFlux * charge * DT * clamp(Math.abs(vr) / 7, 0.3, 1));
   }
   c.vx = vf * fx - vr * fz;
   c.vz = vf * fz + vr * fx;
-  if (c.ground === 0) c.vy -= TUNE.gravity * DT;
+  if (c.ground === 0) c.vy -= TUNE.gravity * (T.def.gravity ?? 1) * DT;
 
-  if (c.hook === 1) swing(c);
+  if (c.hook === 1) swing(T, c);
   else if (c.hook === 2) tow(w, c);
 
   c.x += c.vx * DT;
   c.z += c.vz * DT;
-  const at = locate(c.x, c.z, c.s);
-  c.prog += along(at.s, c.s);
+  if (shove && c.hook !== 1) {
+    // Gió và sóng đẩy ngang, không đổi hướng đầu xe.
+    const p = T.pointAt(c.s);
+    c.x -= Math.cos(p.yaw) * shove * DT;
+    c.z += Math.sin(p.yaw) * shove * DT;
+  }
+  const at = T.locate(c.x, c.z, c.s);
+  c.prog += T.along(at.s, c.s);
   c.s = at.s;
   c.d = at.d;
-  fence(w, c);
-  floor(w, c);
-  if (!c.done && c.prog >= LAPS * LENGTH) c.done = w.tick;
+  fence(w, T, c);
+  floor(w, T, c);
+  if (!c.done && c.prog >= LAPS * T.length) c.done = w.tick;
 }
 
 /** Đu quanh bóng bay: dây giữ khoảng cách nhưng không làm mất tốc độ. */
-function swing(c: Car): void {
-  const a = ANCHORS[c.hookId]!;
-  if (along(a.to, c.s) < 0) {
+function swing(T: Track, c: Car): void {
+  const a = T.anchors[c.hookId]!;
+  if (T.along(a.to, c.s) < 0) {
     release(c, 0.7);
     return;
   }
   c.flux = Math.min(MAX_FLUX, c.flux + TUNE.swingFlux * DT);
   if (a.kind === 'sky') {
-    const p = pointAt(c.s);
-    const lift = roadYSmooth() + 2.6;
+    const p = T.pointAt(c.s);
+    const lift = T.roadY(a.to) + 2.6;
     c.vy += ((lift - c.y) * 26 - c.vy * 8) * DT;
     const vf = c.vx * Math.sin(p.yaw) + c.vz * Math.cos(p.yaw);
     if (vf < 27) {
@@ -474,7 +540,6 @@ function swing(c: Car): void {
     c.z -= nz * pull;
   }
 }
-const roadYSmooth = (): number => roadY(GAP.to + 1);
 
 /** Móc xe trước: mình được kéo lên, xe kia bị ghì và mất Flux; đồng đội thì không bị hại. */
 function tow(w: World, c: Car): void {
@@ -496,8 +561,10 @@ function tow(w: World, c: Car): void {
   c.flux = Math.min(MAX_FLUX, c.flux + take);
 }
 
-function fence(w: World, c: Car): void {
-  const p = pointAt(c.s);
+function fence(w: World, T: Track, c: Car): void {
+  // Quãng không rào, hoặc đã rơi khỏi mép: không có gì giữ lại.
+  if (T.isOpen(c.s) || (c.y < T.roadY(c.s) - 0.9 && !T.gapNear(c.s))) return;
+  const p = T.pointAt(c.s);
   const rx = -Math.cos(p.yaw);
   const rz = Math.sin(p.yaw);
   const limit = HALF_WIDTH - 1 - 0.42 * Math.abs(Math.sin(c.yaw) * rx + Math.cos(c.yaw) * rz);
@@ -519,9 +586,9 @@ function fence(w: World, c: Car): void {
   hit(w, c, vn);
 }
 
-function floor(w: World, c: Car): void {
-  const hole = inGap(c.s);
-  const g = roadY(c.s);
+function floor(w: World, T: Track, c: Car): void {
+  const hole = T.inGap(c.s) || (T.isOpen(c.s) && Math.abs(c.d) > HALF_WIDTH + 0.2);
+  const g = T.roadY(c.s);
   if (hole) c.ground = 0;
   if (c.ground) {
     // Bám mặt đường; vy giữ độ dốc để rời dốc là bay lên.
@@ -538,24 +605,29 @@ function floor(w: World, c: Car): void {
     c.y = g;
     c.vy = 0;
     if (c.hook !== 1) c.ground = 1;
-  } else if (c.y < roadY(GAP.to + 1) - 9) {
+  } else if (c.y < g - 9) {
     c.dead = 60;
     c.drift = 0;
     release(c, 0);
   } else if (!hole && c.y <= g - 0.9) {
+    const gap = T.gapNear(c.s);
+    if (!gap) return;
     // Rơi trúng vách vực: dừng lại rồi rơi tiếp.
+    const p = T.pointAt(gap.to - 1.2, c.d);
     c.vx = c.vz = 0;
-    c.x = pointAt(GAP.to - 1.2, c.d).x;
-    c.z = pointAt(GAP.to - 1.2, c.d).z;
-    c.s = GAP.to - 1.2;
+    c.x = p.x;
+    c.z = p.z;
+    c.s = gap.to - 1.2;
   }
 }
 
-function respawn(c: Car): void {
-  const s = GAP.to + 5;
-  const p = pointAt(s, clamp(c.d, -5, 5));
-  c.prog += along(s, c.s);
-  Object.assign(c, { s, x: p.x, y: p.y, z: p.z, yaw: p.yaw, yawV: 0, vx: Math.sin(p.yaw) * 12, vz: Math.cos(p.yaw) * 12, vy: 0, ground: 1 });
+function respawn(T: Track, c: Car): void {
+  const gap = T.gapNear(c.s);
+  const s = gap ? gap.to + 5 : c.s;
+  const d = clamp(c.d, -4, 4);
+  const p = T.pointAt(s, d);
+  c.prog += T.along(s, c.s);
+  Object.assign(c, { s, d, x: p.x, y: p.y, z: p.z, yaw: p.yaw, yawV: 0, vx: Math.sin(p.yaw) * 12, vz: Math.cos(p.yaw) * 12, vy: 0, ground: 1 });
   c.flux = Math.max(0, c.flux - 15);
 }
 
@@ -606,13 +678,13 @@ function collide(w: World): void {
 }
 
 /** Vật trên đường: bay, chặn nhau, trúng xe. */
-function things(w: World): void {
+function things(w: World, T: Track): void {
   const gone = new Set<Thing>();
   for (const t of w.things) {
     if (w.tick - t.born > LIFE[t.kind]!) gone.add(t);
     if (t.kind !== BALL && t.kind !== BEE) continue;
     if (t.kind === BALL) {
-      t.s = wrap(t.s + TUNE.ballSpeed * DT);
+      t.s = T.wrap(t.s + TUNE.ballSpeed * DT);
       t.d += t.v * DT;
       const edge = HALF_WIDTH - 0.9;
       if (Math.abs(t.d) > edge) {
@@ -620,14 +692,14 @@ function things(w: World): void {
         t.v = -t.v;
       }
     } else {
-      t.s = wrap(t.s + TUNE.beeSpeed * DT);
+      t.s = T.wrap(t.s + TUNE.beeSpeed * DT);
       const o = w.cars[t.aim];
-      if (o && !o.dead && along(o.s, t.s) > 0) t.d += clamp(o.d - t.d, -TUNE.beeTurn * DT, TUNE.beeTurn * DT);
+      if (o && !o.dead && T.along(o.s, t.s) > 0) t.d += clamp(o.d - t.d, -TUNE.beeTurn * DT, TUNE.beeTurn * DT);
     }
     // Gờ chắn và vũng nhớt của đội khác cản được đồ bắn tới.
     for (const q of w.things) {
       if (gone.has(q) || q.team === t.team || (q.kind !== WALL && q.kind !== TRAP)) continue;
-      if (Math.abs(along(q.s, t.s)) > 1.4 || Math.abs(q.d - t.d) > (q.kind === WALL ? WALL_HALF + 0.4 : 1.4)) continue;
+      if (Math.abs(T.along(q.s, t.s)) > 1.4 || Math.abs(q.d - t.d) > (q.kind === WALL ? WALL_HALF + 0.4 : 1.4)) continue;
       gone.add(t);
       if (q.kind === TRAP) gone.add(q);
     }
@@ -636,8 +708,8 @@ function things(w: World): void {
     if (gone.has(t) || (t.kind === WALL && w.tick - t.born < 10)) continue;
     const wide = t.kind === WALL ? WALL_HALF + 0.8 : 1.75;
     for (const c of w.cars) {
-      if (c.team === t.team || c.dead || c.done || c.y > roadY(c.s) + 1.5) continue;
-      if (Math.abs(along(c.s, t.s)) > 1.9 || Math.abs(c.d - t.d) > wide) continue;
+      if (c.team === t.team || c.dead || c.done || c.y > T.roadY(c.s) + 1.5) continue;
+      if (Math.abs(T.along(c.s, t.s)) > 1.9 || Math.abs(c.d - t.d) > wide) continue;
       strike(w, c);
       gone.add(t);
       break;
@@ -646,11 +718,34 @@ function things(w: World): void {
   if (gone.size) w.things = w.things.filter((t) => !gone.has(t));
 }
 
-/** Số giả ngẫu nhiên 0..1; máy chủ và máy người chơi phải ra cùng một số. */
-const roll = (a: number, b: number): number => {
-  const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
-  return v - Math.floor(v);
-};
+/** Chướng ngại của bản đồ chạm xe. */
+function nature(w: World, T: Track, air: Air): void {
+  T.hazards.forEach((h, i) => {
+    const q = air.spots[i];
+    if (!q?.hot || h.hit === 'push') return;
+    const deep = h.kind === 'blast' ? h.len! : q.r + 0.7;
+    for (const c of w.cars) {
+      if (c.dead || c.done || c.hook === 1 || c.y > T.roadY(c.s) + 2 || Math.abs(T.along(c.s, q.s)) > deep || Math.abs(c.d - q.d) > q.r + 0.6) continue;
+      if (h.hit === 'spin') strike(w, c);
+      else if (!guard(c)) {
+        c.slow = 100;
+        c.safe = 150;
+      }
+    }
+  });
+}
+
+/** Quà riêng của bản đồ. */
+function treat(w: World, T: Track, slot: number): void {
+  const c = w.cars[slot]!;
+  if (T.def.treats!.look === 'candy' && roll(w.tick, slot + 31) < 0.3 && !c.safe) {
+    if (c.shield) c.shield = 0;
+    else c.slow = 75;
+    return;
+  }
+  c.flux = Math.min(MAX_FLUX, c.flux + TUNE.treatFlux);
+  if (T.def.treats!.look !== 'star') c.mini = Math.max(c.mini, 0.6);
+}
 function pick(w: World, slot: number, rank: number, lead: number): number {
   const c = w.cars[slot]!;
   if (!w.cars.some((o) => o.team !== c.team && !retired(o))) return TURBO;
@@ -660,13 +755,15 @@ function pick(w: World, slot: number, rank: number, lead: number): number {
   for (const [id, n] of odds) if ((left -= n) < 0) return id;
   return BALL;
 }
-function crates(w: World, rank: number[]): void {
+function crates(w: World, T: Track, air: Air, rank: number[]): void {
   const lead = Math.max(...w.cars.map((c) => c.prog));
-  CRATES.forEach((q, i) => {
-    if (w.tick < w.crates[i]!) return;
-    const slot = w.cars.findIndex((c) => !c.dead && !c.done && Math.abs(along(c.s, q.s)) < 1.7 && Math.abs(c.d - q.d) < 1.6 && c.y < roadY(c.s) + 2);
+  const off = T.def.treats?.when && !T.def.treats.when.includes(air.index);
+  T.crates.forEach((q, i) => {
+    if (w.tick < w.crates[i]! || (q.treat && off)) return;
+    const slot = w.cars.findIndex((c) => !c.dead && !c.done && Math.abs(T.along(c.s, q.s)) < 1.7 && Math.abs(c.d - q.d) < 1.6 && c.y < T.roadY(c.s) + 2);
     if (slot < 0) return;
-    w.crates[i] = w.tick + TUNE.crateRest;
+    w.crates[i] = w.tick + (q.treat ? TUNE.treatRest : TUNE.crateRest);
+    if (q.treat) return treat(w, T, slot);
     const c = w.cars[slot]!;
     if (c.item) c.flux = Math.min(MAX_FLUX, c.flux + 10);
     else {
@@ -678,16 +775,19 @@ function crates(w: World, rank: number[]): void {
 
 export function step(w: World): void {
   w.tick++;
+  const T = trackOf(w.map);
+  const air = airOf(T, w.tick);
   const rank: number[] = [];
   order(w).forEach((slot, r) => (rank[slot] = r));
   w.cars.forEach((c, i) => {
-    if (c.done) cruise(c);
+    if (c.done) cruise(T, c);
     if (c.dead) {
-      if (--c.dead === 0) respawn(c);
-    } else if (w.tick > w.go) drive(w, i, rank[i]!);
+      if (--c.dead === 0) respawn(T, c);
+    } else if (w.tick > w.go) drive(w, T, air, i, rank[i]!);
     c.prev = c.btn;
   });
   collide(w);
-  things(w);
-  crates(w, rank);
+  things(w, T);
+  nature(w, T, air);
+  crates(w, T, air, rank);
 }

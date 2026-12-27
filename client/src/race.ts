@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { DriverId, RoomInfo } from '../../shared/net.ts';
 import { angle, BALL, BEE, BOLT, hookTarget, LIFE, QUAKE, SHIELD, speedOf, TRAP, TUNE, TURBO, WALL, WALL_HALF, type Thing, type World } from '../../shared/sim.ts';
-import { along, CRATES, pointAt, roadY } from '../../shared/track.ts';
+import type { Track } from '../../shared/track.ts';
 import type { Sound } from './audio.ts';
 import { merge, tint } from './bake.ts';
 import { Fx } from './fx.ts';
 import { ITEMS } from './items.ts';
 import { Kart } from './kart.ts';
 import type { Pose } from './link.ts';
+import { Nature } from './nature.ts';
 import type { Scenery } from './scenery.ts';
 
 export const TEAM_COLORS = [0x3e8bff, 0xf0433a, 0xffc414, 0x35b85a];
@@ -109,11 +110,16 @@ export class RaceView {
   private rigs: Rig[] = [];
   private readonly blocks = new Map<number, Block>();
   private readonly scene: THREE.Scene;
-  private readonly scenery: Scenery;
+  private scenery!: Scenery;
+  private T!: Track;
+  nature!: Nature;
+  /** Các hộp đồ, bỏ quà riêng của bản đồ. */
+  private spots: { s: number; d: number; id: number }[] = [];
   private readonly sound: Sound;
   private readonly aim: THREE.Mesh;
-  private readonly boxes: THREE.InstancedMesh;
-  private readonly popped = CRATES.map(() => 1);
+  private boxes!: THREE.InstancedMesh;
+  private readonly boxLook: THREE.MeshStandardMaterial;
+  private popped: number[] = [];
   private readonly rings: Ring[];
   private readonly solid = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
   private readonly glass = new THREE.MeshPhysicalMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0.34, roughness: 0.08, clearcoat: 1, emissive: 0x3ac4ff, emissiveIntensity: 0.35, depthWrite: false });
@@ -129,26 +135,39 @@ export class RaceView {
   private fresh = true;
   private key = '';
 
-  constructor(scene: THREE.Scene, scenery: Scenery, sound: Sound) {
+  constructor(scene: THREE.Scene, sound: Sound) {
     this.scene = scene;
-    this.scenery = scenery;
     this.sound = sound;
     this.fx = new Fx(scene);
     this.aim = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.1, 10, 36), new THREE.MeshBasicMaterial({ color: 0x4dfcd6, depthTest: false, transparent: true }));
     this.aim.renderOrder = 5;
     this.aim.visible = false;
     const face = questionMark();
-    this.boxes = new THREE.InstancedMesh(new RoundedBoxGeometry(1.8, 1.8, 1.8, 3, 0.22), new THREE.MeshStandardMaterial({ map: face, emissive: 0xffffff, emissiveMap: face, emissiveIntensity: 0.5, roughness: 0.4 }), CRATES.length);
-    this.boxes.castShadow = true;
-    this.boxes.frustumCulled = false;
-    this.boxes.visible = false;
+    this.boxLook = new THREE.MeshStandardMaterial({ map: face, emissive: 0xffffff, emissiveMap: face, emissiveIntensity: 0.5, roughness: 0.4 });
     this.rings = Array.from({ length: 6 }, () => {
       const mesh = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe07a, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
       mesh.visible = false;
       scene.add(mesh);
       return { mesh, age: 9 };
     });
-    scene.add(this.aim, this.boxes);
+    scene.add(this.aim);
+  }
+
+  /** Đổi sang bản đồ khác. */
+  place(scenery: Scenery): void {
+    const T = scenery.T;
+    this.scenery = scenery;
+    this.T = T;
+    this.nature = new Nature(T, scenery.root, this.fx, this.sound);
+    this.nature.rest();
+    this.spots = T.crates.flatMap((c, id) => (c.treat ? [] : [{ s: c.s, d: c.d, id }]));
+    this.popped = this.spots.map(() => 1);
+    this.boxes = new THREE.InstancedMesh(new RoundedBoxGeometry(1.8, 1.8, 1.8, 3, 0.22), this.boxLook, this.spots.length);
+    this.boxes.castShadow = true;
+    this.boxes.frustumCulled = false;
+    this.boxes.visible = false;
+    scenery.root.add(this.boxes);
+    this.fx.clear();
   }
 
   /** Dựng lại xe khi danh sách người đua đổi. */
@@ -194,6 +213,7 @@ export class RaceView {
     }
     for (const q of this.blocks.values()) q.g.visible = on;
     this.boxes.visible = on;
+    if (!on) this.nature.rest();
     if (!on) for (const q of this.rings) q.mesh.visible = false;
     if (!on) this.aim.visible = false;
   }
@@ -209,7 +229,8 @@ export class RaceView {
     this.rigs = [];
   }
 
-  update(w: World, poses: Pose[], me: number, dt: number, camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight): void {
+  /** k: 0..1, đã đi được bao nhiêu phần từ tick trước tới tick này. */
+  update(w: World, k: number, poses: Pose[], me: number, dt: number, camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight): void {
     w.cars.forEach((c, i) => {
       const r = this.rigs[i];
       const p = poses[i];
@@ -244,7 +265,7 @@ export class RaceView {
       if (!r.hop) r.hopV = Math.max(0, r.hopV);
 
       root.position.set(p.x, p.y + r.hop, p.z);
-      const slope = c.ground ? Math.atan((roadY(c.s + 1) - roadY(c.s - 1)) / 2) : Math.atan2(c.vy, 34);
+      const slope = c.ground ? Math.atan((this.T.roadY(c.s + 1) - this.T.roadY(c.s - 1)) / 2) : Math.atan2(c.vy, 34);
       r.pitch += (slope - r.pitch) * Math.min(1, dt * 14);
       // Trúng đòn: xe quay hai vòng rồi dừng đúng hướng cũ.
       if (c.spin && !r.spin && near < 60) this.sound.spin(i === me ? 1 : 0.5 * (1 - near / 60));
@@ -280,6 +301,9 @@ export class RaceView {
       }
       this.rope(w, r, i, poses, near);
     });
+    this.nature.update(w, w.tick - 1 + k, poses[me]!, dt);
+    this.flash = Math.max(this.flash, this.nature.flash);
+    this.shake = Math.max(this.shake, this.nature.shake);
     this.things(w, me, poses, dt);
     this.crates(w);
     this.pulse(dt);
@@ -358,9 +382,9 @@ export class RaceView {
   }
 
   private crates(w: World): void {
-    CRATES.forEach((q, i) => {
-      const ready = w.tick >= w.crates[i]!;
-      const p = pointAt(q.s, q.d);
+    this.spots.forEach((q, i) => {
+      const ready = w.tick >= w.crates[q.id]!;
+      const p = this.T.pointAt(q.s, q.d);
       if (!ready && this.popped[i]! > 0.5) this.fx.burst(a.set(p.x, p.y + 1.2, p.z), 0xffd23f, 9, 7, 0.26);
       // Hộp hiện lại thì phồng dần lên.
       this.popped[i] = ready ? Math.min(1, this.popped[i]! + 0.06) : 0;
@@ -418,7 +442,7 @@ export class RaceView {
     for (const q of w.things) {
       live.add(q.id);
       const flies = q.kind === BALL || q.kind === BEE;
-      const p = pointAt(q.s, q.d);
+      const p = this.T.pointAt(q.s, q.d);
       let e = this.blocks.get(q.id);
       if (!e) {
         e = { g: this.build(q), kind: q.kind, born: q.born, at: new THREE.Vector3(p.x, p.y, p.z) };
@@ -514,11 +538,11 @@ export class RaceView {
   }
 
   /** Thứ nguy hiểm gần nhất trên đường mình chạy: gờ chắn hay vũng nhớt phía trước. */
-  static danger(w: World, me: number): { kind: number; far: number } | null {
+  danger(w: World, me: number): { kind: number; far: number } | null {
     const c = w.cars[me]!;
     let best: { kind: number; far: number } | null = null;
     for (const q of w.things) {
-      const far = along(q.s, c.s);
+      const far = this.T.along(q.s, c.s);
       if (q.team === c.team || (q.kind !== WALL && q.kind !== TRAP) || far <= 0 || far >= 55 || Math.abs(q.d - c.d) > (q.kind === WALL ? 4.5 : 2.4)) continue;
       if (!best || far < best.far) best = { kind: q.kind, far };
     }

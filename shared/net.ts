@@ -1,3 +1,4 @@
+import type { MapId, MapPick } from './maps.ts';
 import type { Car, Thing, World } from './sim.ts';
 
 export const MAX_CARS = 8;
@@ -25,6 +26,13 @@ export interface Seat {
 }
 export interface RoomInfo {
   code: string;
+  name: string;
+  /** Bản đồ chủ phòng chọn, và bản đồ của trận này. */
+  pick: MapPick;
+  map: MapId;
+  locked: boolean;
+  /** Số giây còn lại trước khi phòng chờ tự đóng. */
+  left: number;
   mode: Mode;
   /** Phòng chờ: mọi chỗ ngồi. Trong trận: chỉ các xe đang đua, cùng thứ tự với xe trong World. */
   seats: Seat[];
@@ -36,8 +44,26 @@ export interface RoomInfo {
   race: number;
 }
 
+/** Một dòng trong danh sách phòng ở trang đầu. */
+export interface RoomRow {
+  code: string;
+  name: string;
+  locked: boolean;
+  mode: Mode;
+  pick: MapPick;
+  people: number;
+  max: number;
+  racing: boolean;
+  /** Giây còn lại; phòng đang đua thì là 0. */
+  left: number;
+}
+export const NAME_MAX = 14;
+export const ROOM_NAME_MAX = 24;
+export const PASS_MAX = 16;
+
 export type ClientMsg =
-  | { t: 'hello'; name: string; driver: DriverId; join?: string; practice?: boolean; bots?: number }
+  | { t: 'hello'; name: string; driver: DriverId; join?: string; pass?: string; room?: string; map?: MapPick; practice?: boolean; bots?: number }
+  | { t: 'map'; map: MapPick }
   | { t: 'mode'; mode: Mode }
   | { t: 'seat'; slot: number }
   | { t: 'bot'; slot: number; on: boolean }
@@ -51,7 +77,7 @@ export type ServerMsg =
   | { t: 'room'; room: RoomInfo }
   | { t: 'w'; a: number; w: Packed }
   | { t: 'pong'; c: number }
-  | { t: 'err'; m: string };
+  | { t: 'err'; m: string; ask?: string };
 
 const CAR_KEYS = [
   'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'yawV', 's', 'd', 'prog', 'flux', 'steer', 'btn', 'prev', 'st', 'drift', 'driftT', 'mini',
@@ -78,7 +104,8 @@ export const pack = (w: World): Packed => ({
   q: w.crates,
 });
 const read = <T>(keys: readonly (keyof T)[], v: number[]): T => Object.fromEntries(keys.map((k, i) => [k, v[i]])) as T;
-export const unpack = (p: Packed): World => ({
+export const unpack = (p: Packed, map: MapId): World => ({
+  map,
   tick: p.k,
   go: p.g,
   next: p.n,

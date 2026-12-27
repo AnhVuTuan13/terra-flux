@@ -10,7 +10,8 @@
 <body data-screen="menu">
 <canvas id="c"></canvas>
 
-<main id="menu" class="panel">
+<main id="menu">
+<section id="home" class="panel">
   <h1>TERRA-FLUX</h1>
   <label>Tên của bạn <input id="name" maxlength="14" autocomplete="off"></label>
   <div class="field">
@@ -18,15 +19,14 @@
     <div id="who" class="row" role="group" aria-labelledby="who-l"></div>
   </div>
   <div class="field">
+    <span id="map-l">Bản đồ</span>
+    <button id="mapnow" class="mapcard" aria-describedby="map-l"></button>
+  </div>
+  <div class="field">
     <span id="bot-l">Đua một mình với</span>
     <div class="row step" role="group" aria-labelledby="bot-l"><button id="less" aria-label="Bớt một máy">−</button><output id="botn"></output><button id="more" aria-label="Thêm một máy">+</button></div>
   </div>
   <button id="solo" class="big">Đua ngay</button>
-  <div class="row">
-    <button id="create">Tạo phòng</button>
-    <form id="join" class="row"><input id="code" maxlength="4" placeholder="Mã phòng" aria-label="Mã phòng" autocomplete="off"><button>Vào phòng</button></form>
-  </div>
-  <p id="note" role="status"></p>
   <details>
     <summary>Cách chơi</summary>
     <ul class="keys">
@@ -40,11 +40,21 @@
     <p>Qua vực phải tăng tốc hoặc móc bóng hồng.</p>
   </details>
   <div class="row small"><button id="sound"></button><button id="touch"></button><button id="net1"></button></div>
+</section>
+<section id="rooms" class="panel" aria-labelledby="rooms-l">
+  <header><h2 id="rooms-l">Phòng <span id="rcount"></span></h2><button id="create">Tạo phòng</button></header>
+  <form id="join" class="row"><input id="code" maxlength="4" placeholder="Nhập mã phòng" aria-label="Mã phòng" autocomplete="off"><button>Vào phòng</button></form>
+  <p id="note" role="status"></p>
+  <ul id="list"></ul>
+  <p id="empty">Đang tải danh sách phòng.</p>
+</section>
 </main>
 
 <main id="lobby" class="panel" hidden>
-  <h2>Phòng <output id="lcode"></output></h2>
+  <header><h2 id="lname"></h2><span id="llock" class="lock">Có mật khẩu</span></header>
+  <p>Mã phòng <output id="lcode"></output>, tự đóng sau <output id="lleft"></output> nếu chưa đua.</p>
   <p id="lhint"></p>
+  <button id="lmap" class="mapcard" aria-label="Đổi bản đồ"></button>
   <div id="modes" class="row" role="group" aria-label="Kiểu chơi"></div>
   <div id="seats"></div>
   <div class="row small"><button id="fill">Thêm máy vào mọi chỗ trống</button><button id="clear">Bỏ hết máy</button></div>
@@ -54,6 +64,7 @@
 <section id="hud" hidden>
   <div id="rank"><b></b><span></span></div>
   <div id="lap"></div>
+  <div id="where"></div>
   <div id="net"></div>
   <ol id="board"></ol>
   <canvas id="map" width="200" height="300"></canvas>
@@ -84,6 +95,29 @@
     <button data-b="2" class="stop"><b>Shift</b>Phanh</button>
   </div>
 </section>
+
+<dialog id="maps" class="wide" aria-labelledby="maps-l">
+  <header><h2 id="maps-l">Chọn bản đồ</h2><button id="mapx">Đóng</button></header>
+  <div id="mapgrid"></div>
+</dialog>
+<dialog id="make" aria-labelledby="make-l">
+  <form id="makef">
+    <h2 id="make-l">Tạo phòng</h2>
+    <label>Tên phòng <input id="rname" maxlength="24" autocomplete="off"></label>
+    <label>Mật khẩu <input id="rpass" maxlength="16" autocomplete="off" placeholder="Để trống thì ai cũng vào được"></label>
+    <button class="big">Tạo phòng</button>
+    <button type="button" id="makex">Thôi</button>
+  </form>
+</dialog>
+<dialog id="ask" aria-labelledby="ask-l">
+  <form id="askf">
+    <h2 id="ask-l">Phòng <span id="askcode"></span></h2>
+    <p id="askm" role="status"></p>
+    <label>Mật khẩu <input id="pass" maxlength="16" autocomplete="off"></label>
+    <button class="big">Vào phòng</button>
+    <button type="button" id="askx">Thôi</button>
+  </form>
+</dialog>
 
 <dialog id="menu2">
   <h2>Cài đặt</h2>

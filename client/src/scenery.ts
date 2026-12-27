@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { ANCHORS, along, GAP, HALF_WIDTH, inGap, LENGTH, pointAt, roadY, SEGS } from '../../shared/track.ts';
+import { weatherAt } from '../../shared/hazards.ts';
+import type { MapId } from '../../shared/maps.ts';
+import { HALF_WIDTH, trackOf, type Track } from '../../shared/track.ts';
 import { merge, tint } from './bake.ts';
+import { blob, cone, cyl, glow, M, orb, plant, toy, turn, type Prop } from './props.ts';
+import { Air, Sky } from './sky.ts';
+import { THEMES, type Theme } from './themes.ts';
 
 const smooth = (a: number, b: number, v: number): number => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
@@ -12,59 +17,95 @@ const rnd = (): number => {
   seed = (seed * 16807) % 2147483647;
   return seed / 2147483647;
 };
-const M = (x: number, y: number, z: number, sx = 1, sy = sx, sz = sx, ry = 0): THREE.Matrix4 =>
-  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new THREE.Vector3(sx, sy, sz));
+/** Mặt biển, và đáy vực trên đất liền. */
+const SEA = -1.6;
 
-const COARSE = Array.from({ length: Math.floor(LENGTH / 3) }, (_, i) => {
-  const s = i * 3;
-  const p = pointAt(s);
-  return { s, x: p.x, z: p.z, y: inGap(s) || (s > GAP.from - 14 && s < GAP.to) ? roadY(GAP.to + 1) : p.y };
-});
-const MID = pointAt(GAP.mid);
-const WATER = roadY(GAP.to + 1) - 8;
+interface Ground {
+  y: number;
+  /** Khoảng cách tới đường. */
+  d: number;
+  dig: number;
+}
+/** Hình đất quanh một đường đua. */
+class Land {
+  readonly T: Track;
+  readonly look: Theme;
+  private readonly coarse: { s: number; x: number; z: number; y: number }[];
+  readonly x0: number;
+  readonly x1: number;
+  readonly z0: number;
+  readonly z1: number;
 
-function ground(x: number, z: number): { y: number; d: number; dig: number } {
-  let d = Infinity;
-  let y = 0;
-  let other = Infinity;
-  for (const p of COARSE) {
-    const q = Math.hypot(p.x - x, p.z - z);
-    if (q < d) {
-      d = q;
-      y = p.y;
-    }
-    if (Math.abs(along(p.s, GAP.mid)) > 26) other = Math.min(other, q);
+  constructor(T: Track, look: Theme) {
+    this.T = T;
+    this.look = look;
+    this.coarse = Array.from({ length: Math.floor(T.length / 3) }, (_, i) => {
+      const s = i * 3;
+      const p = T.pointAt(s);
+      const g = T.gaps.find((q) => s > q.from - 14 && s < q.to);
+      return { s, x: p.x, z: p.z, y: g ? T.roadY(g.to + 1) : p.y };
+    });
+    const xs = this.coarse.map((p) => p.x);
+    const zs = this.coarse.map((p) => p.z);
+    [this.x0, this.x1, this.z0, this.z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
   }
-  const bump = Math.sin(x * 0.031 + 1.3) * Math.cos(z * 0.027) * 0.5 + Math.sin(x * 0.011 - z * 0.017) * 0.5 + 0.55;
-  let h = y - 0.4 + smooth(15, 75, d) * bump * 17 - smooth(10, 26, d) * y * 0.25;
-  const u = (x - MID.x) * Math.sin(MID.yaw) + (z - MID.z) * Math.cos(MID.yaw);
-  const w = Math.abs((x - MID.x) * Math.cos(MID.yaw) - (z - MID.z) * Math.sin(MID.yaw));
-  const dig = smooth(18, 10.5, Math.abs(u)) * smooth(15, 28, other) * smooth(95, 60, w);
-  h += (WATER - 3 - h) * dig;
-  return { y: h, d, dig };
+  /** Mặt nước dưới vực. */
+  water(to: number): number {
+    return this.look.land === 'sea' ? SEA : this.T.roadY(to + 1) - 8;
+  }
+  at(x: number, z: number): Ground {
+    const T = this.T;
+    let d2 = Infinity;
+    let y = 0;
+    for (const p of this.coarse) {
+      const q = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (q < d2) {
+        d2 = q;
+        y = p.y;
+      }
+    }
+    const d = Math.sqrt(d2);
+    const bump = Math.sin(x * 0.031 + 1.3) * Math.cos(z * 0.027) * 0.5 + Math.sin(x * 0.011 - z * 0.017) * 0.5 + 0.55;
+    let h: number;
+    if (this.look.land === 'sea') h = y - 0.4 + (SEA - 3 - y) * smooth(11, 24 + bump * 9, d) + smooth(60, 85, d) * smooth(0.95, 1.3, bump) * 9;
+    else h = y - 0.4 + smooth(15, 75, d) * bump * this.look.relief - smooth(10, 26, d) * y * 0.25;
+    let dig = 0;
+    for (const g of T.gaps) {
+      const m = T.pointAt(g.mid);
+      const half = (g.to - g.from) / 2;
+      const u = Math.abs((x - m.x) * Math.sin(m.yaw) + (z - m.z) * Math.cos(m.yaw));
+      const w = Math.abs((x - m.x) * Math.cos(m.yaw) - (z - m.z) * Math.sin(m.yaw));
+      if (u > half + 5 || w > 95) continue;
+      let other = Infinity;
+      for (const p of this.coarse) if (Math.abs(T.along(p.s, g.mid)) > half + 12.5) other = Math.min(other, Math.hypot(p.x - x, p.z - z));
+      const k = smooth(half + 4.5, half - 3, u) * smooth(15, 28, other) * smooth(95, 60, w);
+      h += (this.water(g.to) - 3 - h) * k;
+      dig = Math.max(dig, k);
+    }
+    return { y: h, d, dig };
+  }
 }
 
-function terrain(): THREE.Mesh {
-  const xs = COARSE.map((p) => p.x);
-  const zs = COARSE.map((p) => p.z);
-  const x0 = Math.min(...xs) - 150;
-  const z0 = Math.min(...zs) - 150;
+function terrain(land: Land): THREE.Mesh {
+  const { look } = land;
+  const x0 = land.x0 - 150;
+  const z0 = land.z0 - 150;
   const cell = 4;
-  const nx = Math.ceil((Math.max(...xs) + 150 - x0) / cell);
-  const nz = Math.ceil((Math.max(...zs) + 150 - z0) / cell);
+  const nx = Math.ceil((land.x1 + 150 - x0) / cell);
+  const nz = Math.ceil((land.z1 + 150 - z0) / cell);
   const pos = new Float32Array((nx + 1) * (nz + 1) * 3);
   const col = new Float32Array(pos.length);
   const c = new THREE.Color();
-  const grass = new THREE.Color(0x7ed04b);
-  const deep = new THREE.Color(0x4fb04a);
-  const sand = new THREE.Color(0xf2d58d);
-  const rock = new THREE.Color(0xc98a55);
+  const grass = new THREE.Color(look.grass);
+  const deep = new THREE.Color(look.deep);
+  const sand = new THREE.Color(look.edge);
+  const rock = new THREE.Color(look.rock);
   let i = 0;
   for (let b = 0; b <= nz; b++) {
     for (let a = 0; a <= nx; a++, i += 3) {
       const x = x0 + a * cell;
       const z = z0 + b * cell;
-      const g = ground(x, z);
+      const g = land.at(x, z);
       pos.set([x, g.y, z], i);
       const stripe = (Math.sin(x * 0.09) + Math.sin(z * 0.11 + x * 0.03)) * 0.25 + 0.5;
       c.copy(grass).lerp(deep, stripe * 0.75).lerp(sand, smooth(17, 11, g.d)).lerp(rock, smooth(0.05, 0.5, g.dig));
@@ -88,12 +129,14 @@ function terrain(): THREE.Mesh {
   return m;
 }
 
-function road(): THREE.Mesh {
+function road(T: Track, look: Theme): THREE.Mesh {
+  const L = T.length;
+  const sky = look.land === 'sky';
   const pos: number[] = [];
   const col: number[] = [];
   const c = new THREE.Color();
   const at = (s: number, d: number, y: number): [number, number, number] => {
-    const p = pointAt(s, d);
+    const p = T.pointAt(s, d);
     return [p.x, p.y + y, p.z];
   };
   const quad = (s0: number, s1: number, d0: number, y0: number, d1: number, y1: number, color: number): void => {
@@ -106,29 +149,36 @@ function road(): THREE.Mesh {
     for (let i = 0; i < 6; i++) col.push(c.r, c.g, c.b);
   };
   const W = HALF_WIDTH;
-  const n = Math.round(LENGTH / 1.5);
+  const n = Math.round(L / 1.5);
   for (let i = 0; i < n; i++) {
-    let s0 = (i * LENGTH) / n;
-    let s1 = ((i + 1) * LENGTH) / n;
-    if (s0 > GAP.from && s1 < GAP.to) continue;
-    if (s1 > GAP.from && s0 < GAP.from) s1 = GAP.from - 0.001;
-    if (s0 < GAP.to && s1 > GAP.to) s0 = GAP.to + 0.001;
+    let s0 = (i * L) / n;
+    let s1 = ((i + 1) * L) / n;
+    if (T.gaps.some((g) => s0 > g.from && s1 < g.to)) continue;
+    for (const g of T.gaps) {
+      if (s1 > g.from && s0 < g.from) s1 = g.from - 0.001;
+      if (s0 < g.to && s1 > g.to) s0 = g.to + 0.001;
+    }
+    const open = T.isOpen(s0);
     // Bên trái d âm; thứ tự d0 > d1 để mặt hướng lên.
-    quad(s0, s1, W - 0.9, 0, -W + 0.9, 0, i % 8 < 4 ? 0x6d7390 : 0x686e8a);
-    const curb = i % 4 < 2 ? 0xffffff : 0xf2553f;
+    quad(s0, s1, W - 0.9, 0, -W + 0.9, 0, look.road[i % 8 < 4 ? 0 : 1]);
+    // Quãng không rào thì viền sọc vàng đen cho dễ thấy.
+    const curb = open ? (i % 2 ? 0xffd23f : 0x1c1f2c) : look.curb[i % 4 < 2 ? 0 : 1];
     quad(s0, s1, W, 0.07, W - 0.9, 0.02, curb);
     quad(s0, s1, -W + 0.9, 0.02, -W, 0.07, curb);
-    quad(s0, s1, W + 1.3, -0.02, W, 0.07, 0xe9c27a);
-    quad(s0, s1, -W, 0.07, -W - 1.3, -0.02, 0xe9c27a);
-    quad(s0, s1, W + 1.5, -2.6, W + 1.3, -0.02, 0xc98a55);
-    quad(s0, s1, -W - 1.3, -0.02, -W - 1.5, -2.6, 0xc98a55);
+    const out = open ? 0.15 : 1.3;
+    const low = sky ? -1.1 : -2.6;
+    quad(s0, s1, W + out, -0.02, W, 0.07, look.edge);
+    quad(s0, s1, -W, 0.07, -W - out, -0.02, look.edge);
+    quad(s0, s1, W + out + 0.2, low, W + out, -0.02, look.rock);
+    quad(s0, s1, -W - out, -0.02, -W - out - 0.2, low, look.rock);
+    if (sky) quad(s0, s1, W + out + 0.2, low, -W - out - 0.2, low, look.rock);
     if (i % 6 < 3) quad(s0, s1, 0.13, 0.015, -0.13, 0.015, 0xf4f1e6);
   }
   // Vạch xuất phát ca rô.
   for (let a = 0; a < 2; a++) for (let b = 0; b < 14; b++) quad(a, a + 1, W - 0.9 - b * 1.015, 0.02, W - 0.9 - (b + 1) * 1.015, 0.02, (a + b) % 2 ? 0x1c1f2c : 0xffffff);
   // Mũi tên trên dốc trước vực.
-  for (let k = 0; k < 4; k++) {
-    const s = GAP.from - 24 + k * 6;
+  for (const from of T.gaps.flatMap((g) => [0, 1, 2, 3].map((k) => g.from - 24 + k * 6))) {
+    const s = from;
     for (const side of [-1, 1]) {
       for (let j = 0; j < 5; j++) {
         const d = side * j * 0.7;
@@ -159,26 +209,24 @@ function scatter(geo: THREE.BufferGeometry, mat: THREE.Material, list: { m: THRE
   return mesh;
 }
 
-const toy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 });
 const plain = new THREE.MeshPhysicalMaterial({ roughness: 0.45, clearcoat: 0.4 });
 
-function rails(): THREE.InstancedMesh {
+function rails(T: Track, look: Theme): THREE.InstancedMesh {
   const list: { m: THREE.Matrix4; color: number }[] = [];
-  const colors = [0xf2553f, 0xffffff, 0x3e8bff, 0xffffff];
-  const n = Math.round(LENGTH / 2.3);
+  const n = Math.round(T.length / 2.3);
   for (let i = 0; i < n; i++) {
-    const s = (i * LENGTH) / n;
-    if (s > GAP.from - 1 && s < GAP.to + 1) continue;
+    const s = (i * T.length) / n;
+    if (T.isOpen(s) || T.gaps.some((g) => s > g.from - 1 && s < g.to + 1)) continue;
     for (const d of [-HALF_WIDTH - 0.45, HALF_WIDTH + 0.45]) {
-      const p = pointAt(s, d);
+      const p = T.pointAt(s, d);
       const k = 1 + p.k * -d;
-      list.push({ m: M(p.x, p.y + 0.36, p.z, 1, 1, k, p.yaw), color: colors[Math.floor(i / 2) % 4]! });
+      list.push({ m: M(p.x, p.y + 0.36, p.z, 1, 1, k, p.yaw), color: look.rail[Math.floor(i / 2) % 4]! });
     }
   }
   return scatter(new RoundedBoxGeometry(0.62, 0.82, 2.22, 2, 0.2), plain, list);
 }
 
-function boards(): THREE.InstancedMesh {
+function boards(T: Track): THREE.InstancedMesh {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 128;
   const g = cv.getContext('2d')!;
@@ -196,11 +244,12 @@ function boards(): THREE.InstancedMesh {
   map.colorSpace = THREE.SRGBColorSpace;
   const list: { m: THREE.Matrix4 }[] = [];
   let s0 = 0;
-  for (const seg of SEGS) {
+  for (const seg of T.segs) {
     if (seg.r && seg.r < 40) {
       const side = Math.sign(seg.turn);
       for (let t = 4; t < seg.len; t += 6.5) {
-        const p = pointAt(s0 + t, -side * (HALF_WIDTH + 1.5));
+        if (T.isOpen(s0 + t)) continue;
+        const p = T.pointAt(s0 + t, -side * (HALF_WIDTH + 1.5));
         // Quay mặt vào xe đang tới; lật ngang cho cua trái.
         const m = M(p.x, p.y + 1.5, p.z, 1, 1, 1, p.yaw + Math.PI + side * 0.75);
         if (side < 0) m.multiply(new THREE.Matrix4().makeRotationZ(Math.PI));
@@ -212,35 +261,141 @@ function boards(): THREE.InstancedMesh {
   return scatter(new RoundedBoxGeometry(1.9, 1.9, 0.18, 3, 0.08), new THREE.MeshStandardMaterial({ map, roughness: 0.6 }), list);
 }
 
-function plants(): THREE.Object3D[] {
-  const ballG = new THREE.IcosahedronGeometry(1, 2);
-  const small = new THREE.IcosahedronGeometry(1, 1);
-  const trunk = new THREE.CylinderGeometry(0.22, 0.34, 2, 8);
-  const round = merge([tint(trunk, 0x9a6238, M(0, 1, 0)), tint(ballG, 0x3f9f45, M(0, 3.1, 0, 1.75)), tint(small, 0x57b84c, M(0.7, 4.1, 0.3, 1.2)), tint(small, 0x6ac955, M(-0.6, 4.4, -0.2, 1.05))]);
-  const cone = (r: number, h: number): THREE.BufferGeometry => new THREE.ConeGeometry(r, h, 12);
-  const pine = merge([tint(trunk, 0x8a5632, M(0, 0.8, 0)), tint(cone(1.8, 2.4), 0x2c8a5a, M(0, 2.6, 0)), tint(cone(1.4, 2.1), 0x37a067, M(0, 4, 0)), tint(cone(0.95, 1.8), 0x48b877, M(0, 5.3, 0))]);
-  const cap = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
-  const dots = [0, 1, 2, 3, 4].map((i) => tint(new THREE.IcosahedronGeometry(1, 0), 0xffffff, M(Math.cos(i * 1.257) * 1.02, 2.15, Math.sin(i * 1.257) * 1.02, 0.24, 0.12, 0.24)));
-  const shroom = merge([tint(new THREE.CylinderGeometry(0.42, 0.58, 1.8, 12), 0xfff1da, M(0, 0.9, 0)), tint(cap, 0xff5a48, M(0, 1.6, 0, 1.5, 0.95, 1.5)), tint(new THREE.CircleGeometry(1.5, 20).rotateX(Math.PI / 2), 0xf6d9b8, M(0, 1.61, 0)), ...dots]);
-  const rock = merge([tint(new THREE.IcosahedronGeometry(1, 0), 0xb9b4c6, M(0, 0.4, 0, 1.3, 0.9, 1.1)), tint(new THREE.IcosahedronGeometry(1, 0), 0xa49fb5, M(1, 0.2, 0.4, 0.7))]);
-  const kinds = [round, pine, shroom, rock];
-  const lists: { m: THREE.Matrix4 }[][] = [[], [], [], []];
-  const xs = COARSE.map((p) => p.x);
-  const zs = COARSE.map((p) => p.z);
-  const [ax, bx, az, bz] = [Math.min(...xs) - 90, Math.max(...xs) + 90, Math.min(...zs) - 90, Math.max(...zs) + 90];
-  for (let i = 0; i < 1500; i++) {
-    const x = ax + rnd() * (bx - ax);
-    const z = az + rnd() * (bz - az);
-    const g = ground(x, z);
-    if (g.d < 14.5 || g.dig > 0.02 || g.d > 105) continue;
-    if (ANCHORS.some((a) => Math.hypot(a.x - x, a.z - z) < 7)) continue;
-    const grove = Math.sin(x * 0.045) + Math.cos(z * 0.05);
-    const r = rnd();
-    const kind = r < 0.1 ? 3 : r < 0.24 ? 2 : grove > 0 ? 0 : 1;
+/** Vẽ một loại vật ở nhiều chỗ: phần thường và phần phát sáng. */
+function spread(p: Prop, list: { m: THREE.Matrix4; color?: number }[], shadow = true): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  if (!list.length) return out;
+  if (p.solid) out.push(scatter(p.solid, toy, list, shadow));
+  if (p.glow) out.push(scatter(p.glow, glow, list, false));
+  return out;
+}
+
+function plants(land: Land): THREE.Object3D[] {
+  const { T, look } = land;
+  const all = look.plants.reduce((n, p) => n + p[1], 0);
+  const lists = look.plants.map((): { m: THREE.Matrix4 }[] => []);
+  for (let i = 0; i < look.dense; i++) {
+    const x = land.x0 - 90 + rnd() * (land.x1 - land.x0 + 180);
+    const z = land.z0 - 90 + rnd() * (land.z1 - land.z0 + 180);
+    const g = land.at(x, z);
+    if (g.d < 14.5 || g.dig > 0.02 || g.d > 105 || (look.land === 'sea' && g.y < SEA + 0.6)) continue;
+    if (T.anchors.some((a) => Math.hypot(a.x - x, a.z - z) < 7)) continue;
+    // Chừa chỗ cho quái thú đứng cạnh đường.
+    if (T.hazards.some((h) => h.look === 'fist' && Math.hypot(T.pointAt(h.s, HALF_WIDTH + 8).x - x, T.pointAt(h.s, HALF_WIDTH + 8).z - z) < 12)) continue;
+    // Cây cùng loại mọc thành cụm.
+    const grove = (Math.sin(x * 0.045) + Math.cos(z * 0.05)) * 0.12;
+    let left = Math.min(0.999, Math.max(0, rnd() + grove)) * all;
+    const kind = Math.max(0, look.plants.findIndex((p) => (left -= p[1]) < 0));
     const k = 0.75 + rnd() * 0.75;
     lists[kind]!.push({ m: M(x, g.y - 0.15, z, k, k * (0.9 + rnd() * 0.25), k, rnd() * 6.28) });
   }
-  return kinds.map((g, i) => scatter(g, toy, lists[i]!));
+  return look.plants.flatMap(([id], i) => spread(plant(id), lists[i]!));
+}
+
+/** Cảnh lớn chỉ có ở riêng một bản đồ. */
+function landmarks(land: Land): THREE.Object3D[] {
+  const { T, look } = land;
+  const out: THREE.Object3D[] = [];
+  const cx = (land.x0 + land.x1) / 2;
+  const cz = (land.z0 + land.z1) / 2;
+  const far = Math.hypot(land.x1 - land.x0, land.z1 - land.z0) / 2;
+  if (look.peaks) {
+    const [a, b] = look.peaks;
+    const peak = merge([tint(cone(1, 1, 7), a, M(0, 0.5, 0)), tint(cone(0.36, 0.36, 7), b, M(0, 0.825, 0)), tint(cone(0.7, 0.6, 6), a, M(0.62, 0.3, 0.3, 1, 1, 1, 1))]);
+    out.push(scatter(peak, toy, Array.from({ length: 22 }, (_, i) => {
+      const w = (i / 22) * 6.283 + rnd() * 0.15;
+      const r = far + 105 + rnd() * 70;
+      const k = 50 + rnd() * 45;
+      return { m: M(cx + Math.cos(w) * r, -6, cz + Math.sin(w) * r, k, 55 + rnd() * 70, k, rnd() * 6) };
+    }), false));
+  }
+  if (look.land === 'sea') {
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(1800, 1800).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: look.water, roughness: 0.16, metalness: 0.15 }));
+    sea.position.set(cx, SEA, cz);
+    out.push(sea);
+    const boat = merge([tint(orb, 0xd9622b, M(0, 0.2, 0, 1.3, 0.8, 3.2)), tint(cyl(0.09, 0.11, 6, 8), 0x7a4a2c, M(0, 3.4, 0)), tint(new THREE.ConeGeometry(2.1, 5, 3), 0xffffff, M(0, 3.7, 0.9, 0.12, 1, 1))]);
+    const spots: { m: THREE.Matrix4 }[] = [];
+    for (let i = 0; i < 160 && spots.length < 16; i++) {
+      const x = cx + (rnd() - 0.5) * far * 3.4;
+      const z = cz + (rnd() - 0.5) * far * 3.4;
+      if (land.at(x, z).d > 45 && land.at(x, z).y < SEA - 1) spots.push({ m: M(x, SEA, z, 1.4 + rnd(), undefined, undefined, rnd() * 6) });
+    }
+    out.push(scatter(boat, toy, spots, false));
+  }
+  if (look.land === 'sky') {
+    // Mây đỡ dưới gầm đường và biển mây bên dưới.
+    const puffs: { m: THREE.Matrix4 }[] = [];
+    for (let s = 0; s < T.length; s += 5) {
+      if (T.gapNear(s)) continue;
+      for (const q of [-1, 1]) {
+        const p = T.pointAt(s + rnd() * 4, q * (4 + rnd() * 5));
+        const r = 2.4 + rnd() * 1.8;
+        puffs.push({ m: M(p.x, p.y - 2.2 - r * 0.62, p.z, r, r * 0.72, r) });
+      }
+    }
+    for (let i = 0; i < 420; i++) {
+      const w = rnd() * 6.283;
+      const r = Math.sqrt(rnd()) * (far + 260);
+      const k = 14 + rnd() * 20;
+      puffs.push({ m: M(cx + Math.cos(w) * r, -30 - rnd() * 9, cz + Math.sin(w) * r, k, k * 0.42, k) });
+    }
+    out.push(scatter(tint(blob, 0xffffff), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, emissive: 0xffffff, emissiveIntensity: 0.16 }), puffs, false));
+    const isle = merge([tint(orb, 0x7ed04b, M(0, 0, 0, 5, 1.1, 5)), tint(cone(4.6, 7, 9), 0xb98a63, M(0, -3.7, 0, 1, 1, 1, 0, Math.PI)), ...turn(3, (a) => tint(blob, 0x4fb04a, M(Math.sin(a) * 2.2, 3, Math.cos(a) * 2.2, 1.4))), ...turn(3, (a) => tint(cyl(0.2, 0.3, 2, 6), 0x9a6238, M(Math.sin(a) * 2.2, 1.6, Math.cos(a) * 2.2)))]);
+    const isles: { m: THREE.Matrix4 }[] = [];
+    for (let i = 0; i < 200 && isles.length < 22; i++) {
+      const x = cx + (rnd() - 0.5) * far * 2.6;
+      const z = cz + (rnd() - 0.5) * far * 2.6;
+      if (land.at(x, z).d > 28) isles.push({ m: M(x, 4 + rnd() * 16, z, 1 + rnd() * 1.6, undefined, undefined, rnd() * 6) });
+    }
+    out.push(scatter(isle, toy, isles, false));
+  }
+  if (T.id === 'tet' || T.id === 'ma') {
+    // Dây đèn vắt ngang đường.
+    const cord: { m: THREE.Matrix4 }[] = [];
+    const bulbs: { m: THREE.Matrix4 }[] = [];
+    const post: { m: THREE.Matrix4 }[] = [];
+    const step = T.id === 'tet' ? 46 : 92;
+    for (let s = 34; s < T.length - 60; s += step) {
+      if (T.gapNear(s - 6) || T.gapNear(s + 6)) continue;
+      for (const q of [-1, 1]) {
+        const p = T.pointAt(s, q * (HALF_WIDTH + 1.5));
+        post.push({ m: M(p.x, p.y + 3.6, p.z) });
+      }
+      for (let i = 0; i <= 12; i++) {
+        const d = (i / 12 - 0.5) * 2 * (HALF_WIDTH + 1.5);
+        const p = T.pointAt(s, d);
+        const y = p.y + 5.5 + (d / (HALF_WIDTH + 1.5)) ** 2 * 1.6;
+        cord.push({ m: M(p.x, y, p.z, 1, 1, 1, p.yaw) });
+        if (i % 2 && i < 12) bulbs.push({ m: M(p.x, y - 0.6, p.z, 1, 1, 1, p.yaw) });
+      }
+    }
+    const lamp: Prop = T.id === 'tet'
+      ? { solid: merge([tint(cyl(0.22, 0.22, 0.12, 10), 0xffd23f, M(0, 0.42, 0)), tint(cyl(0.05, 0.12, 0.5, 6), 0xffd23f, M(0, -0.68, 0))]), glow: tint(orb, 0xff4a35, M(0, 0, 0, 0.5, 0.42, 0.5)) }
+      : { glow: merge([tint(orb, 0xff8a1f, M(0, 0, 0, 0.42, 0.36, 0.42))]) };
+    out.push(scatter(tint(cyl(0.14, 0.18, 7.4, 8), T.id === 'tet' ? 0xc8242b : 0x3a2f4d), toy, post), scatter(tint(orb, 0x5a3a2a, M(0, 0, 0, 0.85, 0.05, 0.05)), toy, cord, false), ...spread(lamp, bulbs, false));
+  }
+  if (T.id === 'ma') {
+    const moon = new THREE.Mesh(new THREE.SphereGeometry(34, 32, 20), new THREE.MeshBasicMaterial({ color: 0xfff0c0, fog: false }));
+    moon.position.set(cx - 150, 150, cz + far + 230);
+    const wall = 0x2a1d3d;
+    const castle = merge([tint(new THREE.BoxGeometry(34, 26, 18), wall, M(0, 13, 0)), ...[[-19, 40, 7], [19, 46, 7], [0, 58, 8]].flatMap(([x, h, r]) => [tint(cyl(r!, r! * 1.1, h!, 12), wall, M(x!, h! / 2, 0)), tint(cone(r! * 1.35, 18, 12), 0x51306b, M(x!, h! + 9, 0))])]);
+    const windows = merge([[-19, 30], [19, 34], [0, 44], [0, 32], [-9, 18], [9, 18]].map(([x, y]) => tint(new THREE.BoxGeometry(2.4, 4, 20), 0xffc24a, M(x!, y!, 0))));
+    const at = [{ m: M(cx + 60, 6, cz + far + 120, 1, 1, 1, Math.PI) }];
+    out.push(moon, ...spread({ solid: castle, glow: windows }, at, false));
+  }
+  if (T.id === 'thu' || T.id === 'xuan') {
+    // Cối xay gió.
+    const mill = merge([tint(cyl(1.6, 2.6, 9, 10), 0xfff1d6, M(0, 4.5, 0)), tint(cone(2.1, 2.4, 10), 0xd9622b, M(0, 10.2, 0)), ...turn(4, (a) => tint(new THREE.BoxGeometry(1.2, 5.4, 0.15), 0xffffff, new THREE.Matrix4().makeRotationZ(a + 0.4).multiply(M(0, 3, 0)).premultiply(M(0, 8.8, 2.1))))]);
+    const at: { m: THREE.Matrix4 }[] = [];
+    for (let i = 0; i < 200 && at.length < 5; i++) {
+      const x = land.x0 + rnd() * (land.x1 - land.x0);
+      const z = land.z0 + rnd() * (land.z1 - land.z0);
+      const g = land.at(x, z);
+      if (g.d > 24 && g.d < 60 && !g.dig) at.push({ m: M(x, g.y - 0.5, z, 1.3, undefined, undefined, rnd() * 6) });
+    }
+    out.push(scatter(mill, toy, at));
+  }
+  return out;
 }
 
 /** Khinh khí cầu: ở đâu có bóng là ở đó móc vào được. */
@@ -273,9 +428,9 @@ function balloon(kind: 'corner' | 'sky', tall: number): THREE.Group {
   return g;
 }
 
-function gantry(): THREE.Group {
+function gantry(T: Track): THREE.Group {
   const g = new THREE.Group();
-  const p = pointAt(1);
+  const p = T.pointAt(1);
   g.position.set(p.x, p.y, p.z);
   g.rotation.y = p.yaw;
   const W = HALF_WIDTH + 1.6;
@@ -311,58 +466,97 @@ function gantry(): THREE.Group {
   return g;
 }
 
-export interface Scenery {
-  update(t: number): void;
+/** Cảnh của một bản đồ; đổi bản đồ thì bỏ đi dựng cái khác. */
+export class Scenery {
+  readonly T: Track;
+  readonly root = new THREE.Group();
   /** Vòng móc của từng điểm neo. */
-  rings: THREE.Object3D[];
+  readonly rings: THREE.Object3D[];
+  readonly dark: boolean;
+  private readonly scene: THREE.Scene;
+  private readonly clouds = new THREE.Group();
+  private readonly balloons: THREE.Group[];
+  private readonly sky: Sky;
+  private readonly air: Air;
+
+  constructor(scene: THREE.Scene, sun: THREE.DirectionalLight, id: MapId) {
+    const T = trackOf(id);
+    const look = THEMES[id];
+    const land = new Land(T, look);
+    seed = 7;
+    this.T = T;
+    this.scene = scene;
+    this.dark = new THREE.Color(look.moods[0]!.top).getHSL({ h: 0, s: 0, l: 0 }).l < 0.3;
+    this.root.add(road(T, look), rails(T, look), boards(T), ...plants(land), ...landmarks(land), gantry(T));
+    if (look.land !== 'sky') this.root.add(terrain(land));
+    if (look.land === 'hill') for (const g of T.gaps) this.root.add(...canyon(land, g));
+
+    const puff = merge([[0, 0, 0, 5], [4.6, -0.6, 0.5, 3.7], [-4.8, -0.5, -0.4, 3.9], [2, 1.9, -1, 3.4], [-2.2, 1.6, 0.8, 3], [8, -1.4, 0, 2.3], [-8.2, -1.3, 0, 2.5]].map(([x, y, z, r]) => tint(blob, look.cloud, M(x!, y!, z!, r!, r! * 0.72, r!))));
+    const bright = this.dark ? 0.12 : 0.35;
+    const cm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, emissive: look.cloud, emissiveIntensity: bright, fog: false });
+    const cl = Array.from({ length: 30 }, (_, i) => {
+      const a = (i / 30) * 6.283 + rnd() * 0.2;
+      const r = 230 + rnd() * 190;
+      return { m: M(Math.cos(a) * r, 62 + rnd() * 60, Math.sin(a) * r, 1.4 + rnd() * 1.7, 1.3 + rnd(), 1.4 + rnd() * 1.3, rnd() * 6) };
+    });
+    this.clouds.add(scatter(puff, cm, cl, false));
+    this.clouds.position.set((land.x0 + land.x1) / 2, 0, (land.z0 + land.z1) / 2);
+    this.root.add(this.clouds);
+
+    this.balloons = T.anchors.map((a) => {
+      const g = balloon(a.kind, a.kind === 'corner' && look.land !== 'sky' ? a.y - land.at(a.x, a.z).y - 0.7 : 0);
+      g.position.set(a.x, a.y, a.z);
+      this.root.add(g);
+      return g;
+    });
+    this.rings = this.balloons.map((b) => b.getObjectByName('ring')!);
+    scene.add(this.root);
+    this.sky = new Sky(scene, this.root, sun, look);
+    this.air = new Air(this.root, look);
+  }
+
+  /** tick < 0: đang ở menu, chưa có trận. */
+  update(t: number, dt: number, camera: THREE.Camera, tick: number, wind: [number, number]): void {
+    const i = tick < 0 ? 0 : weatherAt(this.T, tick).i;
+    this.sky.update(dt, camera, i);
+    this.air.update(dt, camera, i, wind);
+    this.clouds.rotation.y = t * 0.004;
+    this.balloons.forEach((b, k) => {
+      b.rotation.z = Math.sin(t * 0.8 + k * 2) * 0.03;
+      this.rings[k]!.rotation.y = t * 1.6;
+    });
+  }
+
+  dispose(): void {
+    this.scene.remove(this.root);
+    this.root.traverse((o) => {
+      if (!(o instanceof THREE.Mesh || o instanceof THREE.Points || o instanceof THREE.LineSegments)) return;
+      (o.geometry as THREE.BufferGeometry).dispose();
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+      for (const m of [o.material].flat() as THREE.Material[]) {
+        if (m === toy || m === glow || m === plain) continue;
+        (m as THREE.MeshStandardMaterial).map?.dispose();
+        m.dispose();
+      }
+    });
+  }
 }
 
-export function buildScenery(scene: THREE.Scene): Scenery {
-  scene.add(terrain(), road(), rails(), boards(), ...plants(), gantry());
-
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(200, 46).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x35b8e8, roughness: 0.12, metalness: 0.1 }));
-  water.position.set(MID.x, WATER, MID.z);
-  water.rotation.y = MID.yaw;
-  scene.add(water);
-  // Vách đá dưới hai mép vực.
-  for (const s of [GAP.from - 2.2, GAP.to + 2.2]) {
-    const p = pointAt(s);
-    const h = roadY(s) - WATER + 3;
-    const cliff = new THREE.Mesh(new RoundedBoxGeometry(HALF_WIDTH * 2 + 3, h, 4.4, 3, 0.4), new THREE.MeshStandardMaterial({ color: 0xc98a55, roughness: 0.95 }));
-    cliff.position.set(p.x, roadY(GAP.to + 1) - 0.16 - h / 2 + (s < GAP.from ? 0.6 : 0), p.z);
+/** Nước và hai vách đá của một cái vực. */
+function canyon(land: Land, g: { from: number; to: number; mid: number }): THREE.Object3D[] {
+  const { T, look } = land;
+  const m = T.pointAt(g.mid);
+  const level = land.water(g.to);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(200, g.to - g.from + 19).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: look.water, roughness: 0.12, metalness: 0.1 }));
+  water.position.set(m.x, level, m.z);
+  water.rotation.y = m.yaw;
+  return [water, ...[g.from - 2.2, g.to + 2.2].map((s) => {
+    const p = T.pointAt(s);
+    const h = T.roadY(s) - level + 3;
+    const cliff = new THREE.Mesh(new RoundedBoxGeometry(HALF_WIDTH * 2 + 3, h, 4.4, 3, 0.4), new THREE.MeshStandardMaterial({ color: look.rock, roughness: 0.95 }));
+    cliff.position.set(p.x, T.roadY(g.to + 1) - 0.16 - h / 2 + (s < g.from ? 0.6 : 0), p.z);
     cliff.rotation.y = p.yaw;
     cliff.receiveShadow = true;
-    scene.add(cliff);
-  }
-
-  const puff = new THREE.IcosahedronGeometry(1, 2);
-  const cloud = merge([[0, 0, 0, 5], [4.6, -0.6, 0.5, 3.7], [-4.8, -0.5, -0.4, 3.9], [2, 1.9, -1, 3.4], [-2.2, 1.6, 0.8, 3], [8, -1.4, 0, 2.3], [-8.2, -1.3, 0, 2.5]].map(([x, y, z, r]) => tint(puff, 0xffffff, M(x!, y!, z!, r!, r! * 0.72, r!))));
-  const clouds = new THREE.Group();
-  const cm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, emissive: 0xbfe6ff, emissiveIntensity: 0.35, fog: false });
-  const cl: { m: THREE.Matrix4 }[] = [];
-  for (let i = 0; i < 30; i++) {
-    const a = (i / 30) * 6.283 + rnd() * 0.2;
-    const r = 230 + rnd() * 190;
-    cl.push({ m: M(Math.cos(a) * r, 62 + rnd() * 60, Math.sin(a) * r, 1.4 + rnd() * 1.7, 1.3 + rnd(), 1.4 + rnd() * 1.3, rnd() * 6) });
-  }
-  clouds.add(scatter(cloud, cm, cl, false));
-  clouds.position.set(-95, 0, 185);
-  scene.add(clouds);
-
-  const balloons = ANCHORS.map((a) => {
-    const g = balloon(a.kind, a.kind === 'corner' ? a.y - ground(a.x, a.z).y - 0.7 : 0);
-    g.position.set(a.x, a.y, a.z);
-    scene.add(g);
-    return g;
-  });
-  return {
-    rings: balloons.map((b) => b.getObjectByName('ring')!),
-    update(t) {
-      clouds.rotation.y = t * 0.004;
-      balloons.forEach((b, i) => {
-        b.rotation.z = Math.sin(t * 0.8 + i * 2) * 0.03;
-        b.getObjectByName('ring')!.rotation.y = t * 1.6;
-      });
-    },
-  };
+    return cliff;
+  })];
 }

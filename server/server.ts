@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize, sep } from 'node:path';
 import { WebSocketServer } from 'ws';
-import type { ServerMsg } from '../shared/net.ts';
+import type { RoomRow, ServerMsg } from '../shared/net.ts';
 import { parse, Room, type Player } from './room.ts';
 
 const MIME: Record<string, string> = {
@@ -12,19 +12,31 @@ const MIME: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8',
 };
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 const TICK_MS = 1000 / 60;
 const MAX_ROOMS = 200;
+/** Phòng không còn ai sống 3 phút, phòng chờ không đua sống 10 phút. */
+const EMPTY_MS = 3 * 60_000;
+const WAIT_MS = 10 * 60_000;
 
 export interface Running {
   port: number;
   close(): Promise<void>;
 }
 
-export async function startServer(opt: { port: number; host: string; dir: string }): Promise<Running> {
+export async function startServer(opt: { port: number; host: string; dir: string; emptyMs?: number; waitMs?: number }): Promise<Running> {
   const rooms = new Map<string, Room>();
+  const life = { emptyMs: opt.emptyMs ?? EMPTY_MS, waitMs: opt.waitMs ?? WAIT_MS };
+  /** Phòng vào được đứng trước, rồi tới phòng đông người. */
+  const list = (): RoomRow[] =>
+    [...rooms.values()]
+      .flatMap((r) => r.row() ?? [])
+      .sort((a, b) => Number(a.racing || a.people >= a.max) - Number(b.racing || b.people >= b.max) || b.people - a.people || b.left - a.left)
+      .slice(0, 60);
   const http = createServer((req, res) => {
+    if (req.url === '/rooms') return void res.writeHead(200, { 'content-type': MIME['.json'], 'cache-control': 'no-store' }).end(JSON.stringify(list()));
     void file(opt.dir, req.url ?? '/').then(([status, type, body]) => res.writeHead(status, { 'content-type': type }).end(body));
   });
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 1024 });
@@ -39,7 +51,7 @@ export async function startServer(opt: { port: number; host: string; dir: string
     const leave = (): void => {
       if (room && me) {
         room.remove(me);
-        if (!room.players.length) rooms.delete(room.code);
+        if (!room.players.length && !room.row()) rooms.delete(room.code);
       }
       room = me = null;
     };
@@ -63,18 +75,22 @@ export async function startServer(opt: { port: number; host: string; dir: string
         if (!to) return send({ t: 'err', m: `Không có phòng ${m.join}.` });
         if (to.world && !to.over()) return send({ t: 'err', m: 'Phòng đang đua, đợi hết trận rồi vào.' });
         if (to.full) return send({ t: 'err', m: 'Phòng đã đủ người.' });
+        const no = to.refuse(m.pass);
+        if (no) return send({ t: 'err', m: no, ask: to.code });
       } else {
+        // Hết chỗ thì nhường chỗ của một phòng không còn ai.
+        if (rooms.size >= MAX_ROOMS) for (const r of rooms.values()) if (!r.players.length && rooms.delete(r.code)) break;
         if (rooms.size >= MAX_ROOMS) return send({ t: 'err', m: 'Máy chủ đang đầy, thử lại sau.' });
         let code: string;
         do code = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
         while (rooms.has(code));
-        to = new Room(code, m.practice === true, m.practice ? m.bots : 0);
+        to = new Room(code, { ...life, practice: m.practice, bots: m.practice ? m.bots : 0, name: m.room, pass: m.pass, map: m.map });
         rooms.set(code, to);
       }
       room = to;
       me = { send, name: m.name, driver: m.driver, slot: 0, car: 0, queue: [], ack: 0, fat: 0 };
       // Vào lúc trận trước đã xong thì đưa cả phòng về sảnh.
-      if (to.world) to.world = null;
+      to.lobby();
       to.add(me);
     });
   });
@@ -89,6 +105,14 @@ export async function startServer(opt: { port: number; host: string; dir: string
     if (now - next > 250) next = now - TICK_MS;
     for (; next <= now; next += TICK_MS) for (const r of rooms.values()) r.tick();
   }, 4);
+  const sweep = setInterval(() => {
+    for (const r of rooms.values()) {
+      if (r.left() > 0) continue;
+      rooms.delete(r.code);
+      // Máy người chơi nhận tin này thì tự ngắt.
+      for (const p of r.players) p.send({ t: 'err', m: 'Phòng chờ quá 10 phút nên đã tự đóng.' });
+    }
+  }, Math.min(1000, life.emptyMs / 4, life.waitMs / 4));
   const beat = setInterval(() => {
     for (const ws of wss.clients) {
       if (alive.delete(ws)) ws.ping();
@@ -101,6 +125,7 @@ export async function startServer(opt: { port: number; host: string; dir: string
       new Promise((resolve) => {
         clearInterval(loop);
         clearInterval(beat);
+        clearInterval(sweep);
         for (const ws of wss.clients) ws.terminate();
         wss.close(() => http.close(() => resolve()));
       }),

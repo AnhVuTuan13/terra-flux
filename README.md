@@ -1,6 +1,6 @@
 # TERRA-FLUX
 
-Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Xe khung ống nhỏ, tay đua là ếch, cáo, tê tê và cá nóc. Đây là bản thử đầu tiên: một đường đua, ba vòng.
+Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Xe khung ống nhỏ, tay đua là ếch, cáo, tê tê và cá nóc. Có chín bản đồ, mỗi trận ba vòng.
 
 ## Chạy
 
@@ -44,10 +44,32 @@ Xe luôn tự chạy tới. Tay trái di chuyển, tay phải dùng đồ; các 
 
 Dẫn đầu dễ ra đồ thủ, bị bỏ xa dễ ra đồ đuổi. Trúng đòn thì quay gần 1 giây rồi được miễn đòn 2 giây. Đồ không hại đồng đội. Tỉ lệ nằm ở `ODDS`, các số khác ở `TUNE` trong `shared/sim.ts`.
 
+## Bản đồ
+
+Mỗi bản đồ có hình đường, chướng ngại và lợi thế riêng. Chọn ở trang đầu hoặc trong phòng (chủ phòng); chọn Ngẫu nhiên thì mỗi trận một bản đồ khác.
+
+| Bản đồ | Khó | Lợi |
+|---|---|---|
+| Mùa xuân | Đàn vịt qua đường, một cái vực | Chạy qua thảm hoa để nạp Flux |
+| Mùa hạ | Mưa làm đường trơn, dông thì sét đánh | Nắng: ô nhựa nóng phóng nhanh. Mưa: drift nạp Flux gấp đôi |
+| Mùa thu | Gió lạ thổi dạt xe, lốc lá cuốn xe | Chạy xuôi gió thì nhanh hơn hẳn |
+| Mùa đông | Cầu tuyết lăn, đường đóng băng, một cái vực | Trên băng xe lướt nhanh, drift nạp Flux gấp đôi |
+| Đồi núi | Quái thú đập tay xuống đường, đá lăn, vực sâu | Dốc cao: đổ dốc nhanh hơn hẳn |
+| Biển hồ | Sóng xô ngang, cua bò, cầu gãy giữa biển | Dòng nước xiết đẩy xe đi nhanh |
+| Bầu trời | Nhiều quãng không rào, hai vực rộng, tối có mây dông | Nhảy xa vì nhẹ. Sáng có cầu vồng phóng, tối có sao nạp Flux |
+| Tết Nguyên Đán | Dây pháo nổ trên đường, múa lân đi ngang | Lì xì khắp đường: Flux và phóng nhanh |
+| Halloween | Ma bay ngang trong sương, bí ngô lăn, một cái vực | Kẹo hay ghẹo: phần lớn được phóng nhanh, đôi khi bị chậm |
+
+## Phòng
+
+- Danh sách phòng nằm bên phải trang đầu: tên, mã, bản đồ, số người, có mật khẩu hay không. Bấm vào để vào phòng.
+- Phòng không còn ai thì đóng sau 3 phút. Phòng chờ quá 10 phút mà chưa đua thì tự đóng; đua xong thì tính lại từ đầu. Hai số này là `EMPTY_MS` và `WAIT_MS` trong `server/server.ts`.
+- Nhập sai mật khẩu 15 lần trong một phút thì phòng tạm không nhận mật khẩu.
+
 ## Mã nguồn
 
-- `shared/`: luật đua, chạy giống nhau ở máy chủ và máy người chơi. Số chỉnh cảm giác lái nằm ở `TUNE` trong `sim.ts`, hình đường đua ở `PLAN` trong `track.ts`.
+- `shared/`: luật đua, chạy giống nhau ở máy chủ và máy người chơi. Số chỉnh cảm giác lái nằm ở `TUNE` trong `sim.ts`, bản đồ khai báo trong `maps.ts`, chướng ngại và thời tiết tính từ số tick trong `hazards.ts` nên không phải gửi qua mạng.
 - `server/`: phòng chơi và nhịp 60 tick/giây.
-- `client/`: hình ảnh, âm thanh, điều khiển. Mô hình và âm thanh đều tạo bằng mã, không có file ảnh hay nhạc.
+- `client/`: hình ảnh, âm thanh, điều khiển. Màu sắc, bầu trời, cây cối của từng bản đồ ở `themes.ts`. Mô hình và âm thanh đều tạo bằng mã, không có file ảnh hay nhạc.
 
 `npm test` chạy kiểm thử, `npm run typecheck` kiểm kiểu. Thiết kế đã chốt ở [THIET-KE.md](THIET-KE.md).
