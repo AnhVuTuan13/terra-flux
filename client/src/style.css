@@ -95,11 +95,14 @@ summary { cursor: pointer; }
 .bar i { position: absolute; inset: 0; transform-origin: left; background: var(--flux); }
 #flux.use .bar i { background: var(--sun); }
 .keyset { bottom: 24px; display: grid; gap: 14px 12px; font-weight: 900; }
-#moves { left: 32px; grid-template-columns: repeat(2, 104px); }
-#skills { right: 24px; grid-template-columns: repeat(3, 92px); }
+#moves { left: 32px; grid-template-columns: repeat(3, 92px); }
+#moves #k-boost { grid-column: 2; }
+#moves #m-left { grid-column: 1; }
+#moves #m-drift { grid-column: 1 / -1; }
+#skills { right: 24px; grid-template-columns: repeat(2, 92px); }
 .keyset > div { position: relative; height: 78px; display: grid; place-items: center; align-content: center; gap: 2px; border-radius: 16px; background: #17324ab0; border: 3px solid #ffffff55; }
 .keyset > div.flat { height: 54px; padding-top: 12px; }
-#moves > div, .keyset > div.ready { border-color: #fff; background: #17324ae0; }
+#moves > div:not(#k-boost), .keyset > div.ready { border-color: #fff; background: #17324ae0; }
 .keyset > div.on { border-color: var(--sun) !important; background: #b06a00 !important; }
 #k-item.ready { background: #e9fbff; color: var(--ink); text-shadow: none; }
 .keyset b { position: absolute; left: -9px; top: -11px; min-width: 28px; height: 26px; padding: 0 7px; border-radius: 9px; background: #fff; color: var(--ink); font-size: 15px; line-height: 26px; text-align: center; text-shadow: none; }

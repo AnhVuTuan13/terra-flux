@@ -4,7 +4,7 @@
 - Hình ảnh: hoạt hình ngộ nghĩnh, chất nhựa đồ chơi, màu tươi. Mọi mô hình dựng bằng mã.
 - Xe: khung ống nhỏ bốn bánh. Người lái: ếch, cáo, tê tê, cá nóc.
 - Tối đa **8 người** mỗi trận. Máy là tùy chọn: chủ phòng thêm hoặc bỏ máy ở từng chỗ; không có máy, đua một mình hay hai người đều được.
-- Xe luôn tự chạy tới, chỉ cần phanh. Phím lái một tay, phím chiêu một tay.
+- Xe luôn tự chạy tới, chỉ cần phanh. Tay trái: A D lái, W tăng tốc, Shift hoặc Cách drift, S phanh tay. Tay phải: K dùng đồ, L móc.
 - Chín bản đồ: bốn mùa, đồi núi, biển hồ, bầu trời, Tết Nguyên Đán, Halloween. Mỗi bản đồ có chướng ngại, thử thách và lợi thế riêng.
 - Có danh sách phòng, phòng có thể đặt mật khẩu. Phòng trống giữ 3 phút, phòng chờ giữ 10 phút.
 - Đồ nhặt từ hộp quà trên đường, giống các game đua thú; cân bằng theo vị trí đang đua.

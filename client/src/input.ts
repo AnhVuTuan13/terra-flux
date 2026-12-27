@@ -1,14 +1,13 @@
 import { BOOST, BRAKE, DRIFT, GAS, HOOK, ITEM } from '../../shared/sim.ts';
 
 /**
- * Xe luôn tự chạy tới. Tay trái di chuyển: A D, Shift, Cách. Tay phải dùng chiêu: J K L.
- * Mũi tên vẫn lái được cho người quen tay.
+ * Xe luôn tự chạy tới. Tay trái lái, tăng tốc, drift, phanh: A D, W, Shift hoặc Cách, S.
+ * Tay phải chỉ còn hai phím phụ: K dùng đồ, L móc. Mũi tên thay được cho W A S D.
  */
 const KEYS: Record<string, number> = {
-  ShiftLeft: BRAKE, ShiftRight: BRAKE, KeyS: BRAKE, ArrowDown: BRAKE, Space: DRIFT,
-  KeyJ: BOOST, KeyK: ITEM, KeyL: HOOK,
+  KeyW: BOOST, ArrowUp: BOOST, ShiftLeft: DRIFT, ShiftRight: DRIFT, Space: DRIFT,
+  KeyS: BRAKE, ArrowDown: BRAKE, KeyK: ITEM, KeyL: HOOK,
 };
-const IDLE = ['KeyW', 'ArrowUp'];
 const LEFT = ['ArrowLeft', 'KeyA'];
 const RIGHT = ['ArrowRight', 'KeyD'];
 
@@ -28,7 +27,7 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       if (e.code === 'Escape' && !e.repeat) this.onPause();
-      if (e.code in KEYS || LEFT.includes(e.code) || RIGHT.includes(e.code) || IDLE.includes(e.code)) {
+      if (e.code in KEYS || LEFT.includes(e.code) || RIGHT.includes(e.code)) {
         this.down.add(e.code);
         if (!e.repeat) this.tapped |= KEYS[e.code] ?? 0;
         // Phím cách và mũi tên không được bấm nút hay cuộn trang khi đang đua.

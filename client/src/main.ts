@@ -484,7 +484,7 @@ function hud(w: World, me: number): void {
   const t = c.hook || w.tick < w.go ? null : hookTarget(w, me);
   const toGap = T.gapAhead(c.s);
   // Phím ảo cũng ghi các ký tự này nên lời nhắc dùng chung được.
-  const [boostKey, itemKey, hookKey] = ['J', 'K', 'L'];
+  const [boostKey, itemKey, hookKey] = ['W', 'K', 'L'];
   skill('boost', c.flux > 4, c.boosting > 0);
   skill('hook', !!t, c.hook > 0);
   itemSlot(w, me);
