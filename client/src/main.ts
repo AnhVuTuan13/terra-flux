@@ -48,6 +48,10 @@ function travel(id: MapId): void {
   measure();
   stand();
 }
+/** Dịch trước shader của mọi vật, kể cả vật đang ẩn; để tới lúc hiện ra mới dịch thì hình khựng giữa trận. */
+function warm(): void {
+  void renderer.compileAsync(scene, camera);
+}
 const link = new Link();
 const input = new Input($('pad'));
 
@@ -435,6 +439,7 @@ $('gfx').onclick = $('gfx2').onclick = () => {
   low = !low;
   localStorage.setItem('tf-gfx', low ? '0' : '1');
   setGraphics();
+  warm();
   slow = 0;
   switches();
 };
@@ -828,6 +833,7 @@ renderer.setAnimationLoop((now) => {
       flash.until = 0;
       go('race');
       view.setup(link.room, w);
+      warm();
       sound.music.play('playful');
       sound.music.duck(true);
       if (sound.music.level) void sound.music.load(raceSong(link.room.map, w.cars.length));
