@@ -13,6 +13,12 @@ export interface Player extends Look {
   ack: number;
   /** Số tick liên tiếp hàng đợi dài quá mức. */
   fat: number;
+  /** Số tick liên tiếp không nhận được phím nào. */
+  quiet: number;
+  /** Khóa để vào lại đúng chỗ này. */
+  readonly key: string;
+  /** Lúc rớt mạng; 0 là đang nối. */
+  away: number;
 }
 const BOT_NAMES = ['Bống', 'Tí', 'Mít', 'Na', 'Bơ', 'Sóc', 'Cốm', 'Bin'];
 /** Mỗi máy một dáng riêng. */
@@ -26,6 +32,10 @@ const botLook = (slot: number): Look => ({
 const QUEUE_GOAL = 2;
 /** Quá nhiều lần sai mật khẩu trong một phút thì phòng tạm không nhận mật khẩu. */
 const MAX_WRONG = 15;
+/** Im lặng quá một giây thì coi như đã nhả hết phím, để xe không kẹt tay lái khi mạng đứng. */
+const QUIET = 60;
+/** Tay lái của máy khi lái tạm cho người rớt mạng: vừa đủ để không mất trận, không hơn người thật. */
+const STAND_IN = 0.45;
 
 export interface RoomOptions {
   name?: string;
@@ -36,6 +46,9 @@ export interface RoomOptions {
   /** Phòng trống và phòng chờ sống được bao lâu, mili giây. */
   emptyMs: number;
   waitMs: number;
+  /** Giữ chỗ cho người rớt mạng bao lâu, khi đang đua và khi ở phòng chờ. Đua một mình thì giữ bằng emptyMs. */
+  raceHoldMs: number;
+  lobbyHoldMs: number;
 }
 
 export class Room {
@@ -119,14 +132,56 @@ export class Room {
       // Hết giờ thì hạng đã chốt, rời phòng không làm đổi kết quả nữa.
       if (!timeUp(this.world)) retire(this.world.cars[p.car]!);
       this.grid[p.car]!.kind = 'none';
+      this.grid[p.car]!.away = false;
     }
     if (this.players.length) return this.tell();
     this.world = null;
     this.since = performance.now();
   }
 
+  /** Rớt mạng: giữ chỗ, xe vẫn trong trận. */
+  drop(p: Player): void {
+    if (p.away || !this.players.includes(p)) return;
+    p.away = performance.now();
+    p.queue = [];
+    this.mark(p);
+  }
+
+  /** Vào lại chỗ cũ. Kết nối cũ có thể chưa kịp báo đứt nên người còn đang nối cũng được thay. */
+  back(key: string, send: Player['send']): Player | null {
+    const p = this.players.find((q) => q.key === key);
+    if (!p) return null;
+    p.send = send;
+    p.away = 0;
+    p.queue = [];
+    p.ack = p.fat = p.quiet = 0;
+    this.mark(p);
+    return p;
+  }
+  private mark(p: Player): void {
+    if (this.world) this.grid[p.car]!.away = p.away > 0;
+    this.tell();
+  }
+
+  /** Bỏ những người rớt mạng quá hạn. */
+  expire(): void {
+    const hold = this.opt.practice ? this.opt.emptyMs : this.world ? this.opt.raceHoldMs : this.opt.lobbyHoldMs;
+    const now = performance.now();
+    for (const p of this.players.filter((q) => q.away && now - q.away > hold)) this.remove(p);
+  }
+
+  /** Không ai đang nối tới. */
+  get idle(): boolean {
+    return this.players.every((p) => p.away > 0);
+  }
+
+  /** Chủ phòng là người vào sớm nhất còn đang nối; người rớt mạng quay lại thì nhận lại quyền. */
+  private get host(): Player {
+    return this.players.find((p) => !p.away) ?? this.players[0]!;
+  }
+
   handle(p: Player, m: ClientMsg): void {
-    const host = this.players[0] === p;
+    const host = this.host === p;
     if (m.t === 'i') {
       if (this.world && p.queue.length < 120) p.queue.push({ q: m.q, b: m.b, s: m.s });
       return;
@@ -165,7 +220,8 @@ export class Room {
 
   tick(): void {
     const w = this.world;
-    if (!w) return;
+    // Đua một mình mà rớt mạng thì trận dừng lại đợi.
+    if (!w || (this.opt.practice && this.idle)) return;
     // Đua xong mà không ai bấm gì thì cũng là đang chờ.
     if (!this.since && this.over()) this.since = performance.now();
     for (const p of this.players) {
@@ -180,16 +236,19 @@ export class Room {
         c.btn = m.b;
         c.steer = m.s;
         p.ack = m.q;
-      }
+        p.quiet = 0;
+      } else if (++p.quiet > QUIET) c.btn = c.steer = 0;
     }
     const lead = Math.max(...this.players.map((p) => w.cars[p.car]!.prog));
     w.cars.forEach((c, i) => {
-      if (this.grid[i]!.kind === 'bot') think(w, i, 0.1 + ((i * 3) % 8) / 10, c.prog > lead + 25);
+      const s = this.grid[i]!;
+      if (s.kind === 'bot') think(w, i, 0.1 + ((i * 3) % 8) / 10, c.prog > lead + 25);
+      else if (s.away) think(w, i, STAND_IN);
     });
     step(w);
     if (w.tick % 2) return;
     const packed = pack(w);
-    for (const p of this.players) p.send({ t: 'w', a: p.ack, w: packed });
+    for (const p of this.players) if (!p.away) p.send({ t: 'w', a: p.ack, w: packed });
   }
 
   private start(): void {
@@ -202,7 +261,7 @@ export class Room {
     for (const p of this.players) {
       p.car = this.grid.findIndex((s) => s.slot === p.slot);
       p.queue = [];
-      p.fat = 0;
+      p.fat = p.quiet = 0;
     }
     this.tell();
   }
@@ -222,7 +281,7 @@ export class Room {
     return Array.from({ length: MODES[this.mode].cars }, (_, slot): Seat => {
       const p = this.players.find((q) => q.slot === slot);
       const at = { team: teamOf(this.mode, slot), slot };
-      if (p) return { name: p.name, driver: p.driver, kart: p.kart, gear: p.gear, kit: p.kit, kind: 'man', ...at };
+      if (p) return { name: p.name, driver: p.driver, kart: p.kart, gear: p.gear, kit: p.kit, kind: 'man', away: p.away > 0, ...at };
       return { name: BOT_NAMES[slot]!, ...botLook(slot), kind: this.bots.has(slot) ? 'bot' : 'none', ...at };
     });
   }
@@ -231,7 +290,8 @@ export class Room {
     const seats = this.world ? this.grid : this.seats();
     const at = (p: Player): number => (this.world ? p.car : p.slot);
     for (const p of this.players) {
-      const room: RoomInfo = { code: this.opt.practice ? '' : this.code, name: this.name, pick: this.pick, map: this.map, locked: !!this.opt.pass, left: this.seconds(), mode: this.mode, seats, you: at(p), host: at(this.players[0]!), racing: !!this.world, race: this.race };
+      if (p.away) continue;
+      const room: RoomInfo = { code: this.opt.practice ? '' : this.code, name: this.name, pick: this.pick, map: this.map, locked: !!this.opt.pass, left: this.seconds(), mode: this.mode, seats, you: at(p), host: at(this.host), racing: !!this.world, race: this.race };
       p.send({ t: 'room', room });
     }
   }
@@ -271,6 +331,8 @@ export function parse(raw: string): ClientMsg | null {
         ...(place(m.map) && { map: m.map }),
       };
     }
+    case 'back':
+      return { t: 'back', key: text(m.key, 40) };
     case 'mode':
       return typeof m.mode === 'string' && Object.hasOwn(MODES, m.mode) ? { t: 'mode', mode: m.mode as Mode } : null;
     case 'map':

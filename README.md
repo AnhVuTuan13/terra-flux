@@ -126,6 +126,17 @@ Lúc đếm ngược nhạc nhỏ lại; tăng tốc thì vẫn bài đó, chỉ
 - Phòng không còn ai thì đóng sau 3 phút. Phòng chờ quá 10 phút mà chưa đua thì tự đóng; đua xong thì tính lại từ đầu. Hai số này là `EMPTY_MS` và `WAIT_MS` trong `server/server.ts`.
 - Nhập sai mật khẩu 15 lần trong một phút thì phòng tạm không nhận mật khẩu.
 
+## Rớt mạng
+
+- Đứt kết nối thì máy người chơi tự nối lại, không phải bấm gì. Tải lại trang (F5) cũng vào lại đúng chỗ.
+- Đang đua: máy lái tạm, chỗ được giữ 60 giây. Quá hạn thì tính là bỏ cuộc.
+- Đua một mình: trận dừng đợi tối đa 3 phút.
+- Phòng chờ: giữ chỗ 20 giây. Chủ phòng rớt thì người vào kế tiếp tạm làm chủ, chủ cũ quay lại thì nhận lại quyền.
+- Bấm Rời trận hoặc Rời phòng là rời hẳn, không giữ chỗ. Tắt hẳn trang thì máy chủ không phân biệt được với rớt mạng nên vẫn giữ chỗ tới hết hạn.
+- Máy chủ khởi động lại thì mọi phòng đều mất, không vào lại được.
+
+Thời hạn là `RACE_HOLD_MS`, `LOBBY_HOLD_MS`, `EMPTY_MS` trong `server/server.ts`. Phần tự nối lại ở `client/src/link.ts`.
+
 ## Mã nguồn
 
 - `shared/`: luật đua, chạy giống nhau ở máy chủ và máy người chơi. Số chỉnh cảm giác lái nằm ở `TUNE` trong `sim.ts`, bản đồ khai báo trong `maps.ts`, chướng ngại và thời tiết tính từ số tick trong `hazards.ts` nên không phải gửi qua mạng.

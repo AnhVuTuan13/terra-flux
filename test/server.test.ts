@@ -17,6 +17,7 @@ class Client {
   world: Packed | null = null;
   ack = 0;
   err = '';
+  key = '';
   bytes = 0;
   readonly ws: WebSocket;
   constructor(port = server.port) {
@@ -25,6 +26,7 @@ class Client {
       const raw = d.toString();
       const m = JSON.parse(raw) as ServerMsg;
       if (m.t === 'room') this.room = m.room;
+      if (m.t === 'key') this.key = m.key;
       if (m.t === 'err') this.err = m.m;
       if (m.t === 'w') {
         this.world = m.w;
@@ -35,6 +37,11 @@ class Client {
   }
   open(): Promise<void> {
     return new Promise((r) => this.ws.once('open', () => r()));
+  }
+  /** Rời hẳn, khác với chỉ đứt kết nối. */
+  leave(): void {
+    this.say({ t: 'leave' });
+    this.ws.close();
   }
   say(m: ClientMsg): void {
     this.ws.send(JSON.stringify(m));
@@ -82,7 +89,7 @@ it('đủ 8 người vào phòng, đổi kiểu, đua; người thứ 9 và ngư
   expect(host.world!.k - t).toBeLessThan(66);
   expect(host.bytes - b).toBeLessThan(90_000);
   // Chủ phòng rời đi: người kế làm chủ, xe cũ biến khỏi đường.
-  host.ws.close();
+  host.leave();
   await until(() => all[1]!.room!.seats[0]!.kind === 'none');
   expect(all[1]!.room!.host).toBe(all[1]!.room!.you);
   all.forEach((c) => c.ws.close());
@@ -197,13 +204,13 @@ it('phòng trống và phòng chờ tự đóng đúng hạn; phòng đang đua 
   const b = await join('B', undefined, { room: 'Bỏ' }, at);
   const c = await join('C', undefined, { room: 'Đua' }, at);
   c.say({ t: 'start' });
-  b.ws.close();
+  b.leave();
   await wait(150);
   // Phòng vừa trống vẫn còn đó, vào lại được.
   expect((await rooms(at)).map((r) => [r.name, r.people]).sort()).toEqual([['Bỏ', 0], ['Chờ', 1], ['Đua', 1]]);
   const d = await join('D', b.room!.code, {}, at);
   expect(d.room!.name).toBe('Bỏ');
-  d.ws.close();
+  d.leave();
   await wait(700);
   expect((await rooms(at)).some((r) => r.name === 'Bỏ')).toBe(false);
   await until(() => a.err.includes('tự đóng'));
@@ -219,4 +226,84 @@ it('vẻ ngoài gửi tới mọi người; giá trị lạ thì về mặc đ�
   expect(a.room!.seats[1]).toMatchObject({ driver: 'rua', kart: 'classic', gear: 'racer', kit: 'none' });
   expect(parse(JSON.stringify({ t: 'hello', name: 'C', driver: 'rồng' }))).toBeNull();
   for (const c of [a, b]) c.ws.close();
+});
+
+/** Nối lại bằng khóa của người vừa rớt. */
+async function back(old: Client, port = server.port): Promise<Client> {
+  const c = new Client(port);
+  await c.open();
+  c.say({ t: 'back', key: old.key });
+  await until(() => !!c.room || !!c.err);
+  return c;
+}
+
+it('rớt mạng giữa trận: giữ chỗ, máy lái tạm, vào lại đúng xe và lái được', async () => {
+  const a = await join('A');
+  const b = await join('B', a.room!.code);
+  expect(a.key).not.toBe(b.key);
+  expect(JSON.stringify(a.room)).not.toContain(b.key);
+  a.say({ t: 'start' });
+  await until(() => !!a.world && !!b.world);
+  a.ws.terminate();
+  await until(() => !!b.room!.seats[0]!.away);
+  // B tạm làm chủ phòng, xe A còn nguyên trong trận.
+  expect(b.room!.host).toBe(1);
+  expect(b.room!.seats[0]!.kind).toBe('man');
+  expect((await rooms()).find((r) => r.code === a.room!.code)).toMatchObject({ people: 2, racing: true });
+  const again = await back(a);
+  expect(again.room).toMatchObject({ you: 0, host: 0, racing: true, race: a.room!.race });
+  await until(() => !b.room!.seats[0]!.away && !!again.world);
+  again.say({ t: 'i', q: 3, b: 0, s: 0.5 });
+  await until(() => again.ack === 3);
+  again.leave();
+  await until(() => b.room!.seats[0]!.kind === 'none');
+  b.leave();
+});
+
+it('kết nối cũ chưa kịp đứt cũng bị thay, và không còn đụng được vào chỗ', async () => {
+  const a = await join('A');
+  const b = await join('B', a.room!.code);
+  const again = await back(a);
+  await until(() => a.err.includes('cửa sổ khác'));
+  a.say({ t: 'mode', mode: 'duo' });
+  a.leave();
+  await new Promise((r) => setTimeout(r, 80));
+  expect(b.room!.mode).toBe('solo');
+  expect(b.room!.seats[0]).toMatchObject({ kind: 'man', name: 'A', away: false });
+  expect(again.room!.host).toBe(again.room!.you);
+  again.leave();
+  b.leave();
+});
+
+it('quá hạn giữ chỗ thì mất chỗ; khóa sai hoặc đã rời hẳn thì không vào lại được', async () => {
+  const quick = await startServer({ port: 0, host: '127.0.0.1', dir: '.', raceHoldMs: 300, lobbyHoldMs: 200 });
+  const at = quick.port;
+  const a = await join('A', undefined, {}, at);
+  const b = await join('B', a.room!.code, {}, at);
+  const c = await join('C', a.room!.code, {}, at);
+  c.ws.terminate();
+  await until(() => !!a.room!.seats[2]!.away);
+  await until(() => a.room!.seats[2]!.kind === 'none');
+  expect((await back(c, at)).err).toContain('quá thời gian');
+  a.say({ t: 'start' });
+  await until(() => !!a.world);
+  b.ws.terminate();
+  await until(() => a.room!.seats[1]!.kind === 'none');
+  expect((await back(b, at)).err).toContain('quá thời gian');
+  a.leave();
+  expect((await back(a, at)).err).toContain('quá thời gian');
+  await quick.close();
+});
+
+it('đua một mình rớt mạng thì trận dừng đợi, vào lại chạy tiếp từ đó', async () => {
+  const a = await join('A', undefined, { practice: true, bots: 1 });
+  await until(() => (a.world?.k ?? 0) > 20);
+  a.ws.terminate();
+  await new Promise((r) => setTimeout(r, 100));
+  const k = a.world!.k;
+  await new Promise((r) => setTimeout(r, 700));
+  const again = await back(a);
+  await until(() => !!again.world);
+  expect(again.world!.k - k).toBeLessThan(20);
+  again.leave();
 });

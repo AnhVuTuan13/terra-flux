@@ -349,6 +349,8 @@ setInterval(() => {
 
 function leave(): void {
   link.close();
+  clearTimeout(lostTimer);
+  lostBox.close();
   go('menu');
 }
 $('out').onclick = $('quit').onclick = $('equit').onclick = leave;
@@ -358,9 +360,43 @@ link.onError = (m, ask) => {
   else note(m);
 };
 link.onClose = () => {
+  clearTimeout(lostTimer);
+  lostBox.close();
   go('menu');
   note('Mất kết nối với máy chủ. Thử lại nhé.');
 };
+
+// ---------- Rớt mạng ----------
+const lostBox = $<HTMLDialogElement>('lost');
+let lostTimer = 0;
+link.onLost = (lost) => {
+  clearTimeout(lostTimer);
+  if (!lost) {
+    lostBox.close();
+    if (link.room?.racing) say('Đã vào lại trận!');
+    return;
+  }
+  const r = link.room;
+  $('lostm').textContent = !r ? 'Đang vào lại phòng của bạn.' : !r.racing ? 'Đang nối lại. Chỗ của bạn được giữ 20 giây.' : r.code ? 'Đang nối lại. Máy lái tạm xe của bạn, chỗ được giữ 60 giây.' : 'Đang nối lại. Trận đấu dừng đợi bạn.';
+  // Đứt chớp nhoáng thì thôi, khỏi hiện bảng.
+  lostTimer = window.setTimeout(() => {
+    pauseBox.close();
+    mapBox.close();
+    if (!lostBox.open) lostBox.showModal();
+  }, 400);
+};
+lostBox.oncancel = (e) => e.preventDefault();
+$('lostx').onclick = leave;
+/**
+ * Tải lại trang thì vào lại chỗ cũ. Chỉ ghi khóa lúc trang khuất đi và xóa khi hiện lại:
+ * nhân đôi thẻ cũng chép theo bộ nhớ này, để sẵn khóa thì thẻ mới sẽ giành mất chỗ.
+ */
+const keep = (on: boolean): void => {
+  if (on && link.key) sessionStorage.setItem('tf-key', link.key);
+  else sessionStorage.removeItem('tf-key');
+};
+addEventListener('pagehide', () => keep(true));
+document.addEventListener('visibilitychange', () => keep(document.hidden));
 
 function switches(): void {
   for (const id of ['sound', 'sound2']) $(id).textContent = `Tiếng động: ${sound.on ? 'bật' : 'tắt'}`;
@@ -457,7 +493,7 @@ link.onRoom = () => {
     b.style.setProperty('--t', css(colorOf(r, i)));
     const dot = document.createElement('i');
     const who = document.createElement('small');
-    who.textContent = i === r.you ? 'bạn' : s.kind === 'none' ? 'bấm để ngồi' : DRIVERS[s.driver].name;
+    who.textContent = i === r.you ? 'bạn' : s.kind === 'none' ? 'bấm để ngồi' : s.away ? 'mất mạng, đang đợi' : DRIVERS[s.driver].name;
     b.append(dot, s.kind === 'none' ? 'Trống' : s.kind === 'bot' ? `Máy ${s.name}` : s.name, who);
     b.disabled = s.kind !== 'none';
     b.classList.toggle('free', s.kind === 'none');
@@ -686,7 +722,7 @@ function row(i: number, head: string, me: number, tail = ''): HTMLLIElement {
   li.style.setProperty('--t', css(colorOf(room, i)));
   const b = document.createElement('b');
   b.textContent = head;
-  li.append(b, document.createElement('i'), room.seats[i]!.name);
+  li.append(b, document.createElement('i'), room.seats[i]!.name + (room.seats[i]!.away ? ' (mất mạng)' : ''));
   if (tail) {
     const s = document.createElement('span');
     s.textContent = tail;
@@ -717,7 +753,7 @@ function results(w: World, me: number): void {
   const o = order(w);
   const room = link.room!;
   const all = settled(w);
-  const key = `${o.join()}|${w.cars.map((q) => q.done || retired(q)).join()}|${room.host}|${all}|${people}`;
+  const key = `${o.join()}|${w.cars.map((q, i) => `${q.done || retired(q)}${room.seats[i]!.away ?? ''}`).join()}|${room.host}|${all}|${people}`;
   if (key === endKey) return;
   endKey = key;
   $('end').hidden = false;
@@ -788,7 +824,8 @@ renderer.setAnimationLoop((now) => {
     // Chờ đèn thì rồ ga theo từng nhịp đếm.
     const left = (live.go - live.tick) / 60;
     const rev = left > 0 && left <= 3 ? 12 * Math.exp(-2.5 * (Math.ceil(left) - left)) : 0;
-    sound.drive(rev || speedOf(c), rev > 2 || !!(c.btn & GAS), c.boosting > 0 || c.mini > 0, c.drift !== 0 && c.ground > 0, !c.dead);
+    const run = !link.lost;
+    sound.drive(run ? rev || speedOf(c) : 0, run && (rev > 2 || !!(c.btn & GAS)), run && (c.boosting > 0 || c.mini > 0), run && c.drift !== 0 && c.ground > 0, !c.dead);
     if (!started && live.tick >= live.go) {
       started = true;
       sound.music.duck(false);
@@ -840,4 +877,7 @@ setPlace(place);
 if (!scenery) travel('xuan');
 wear(look);
 go('menu');
+const seatKey = sessionStorage.getItem('tf-key');
+keep(false);
+if (seatKey) link.resume(seatKey);
 Object.assign(window, { tf: { link, renderer, camera, view, sound } });

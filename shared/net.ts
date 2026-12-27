@@ -37,6 +37,8 @@ export interface Seat extends Look {
   team: number;
   /** Số thứ tự chỗ ngồi, quyết định màu khi đua đơn. */
   slot: number;
+  /** Đang rớt mạng: chỗ được giữ, trong trận thì máy lái tạm. */
+  away?: boolean;
 }
 export interface RoomInfo {
   code: string;
@@ -77,6 +79,8 @@ export const PASS_MAX = 16;
 
 export type ClientMsg =
   | (Look & { t: 'hello'; name: string; join?: string; pass?: string; room?: string; map?: MapPick; practice?: boolean; bots?: number })
+  /** Vào lại đúng chỗ cũ sau khi rớt mạng, bằng khóa nhận được lúc vào phòng. */
+  | { t: 'back'; key: string }
   | { t: 'map'; map: MapPick }
   | { t: 'mode'; mode: Mode }
   | { t: 'seat'; slot: number }
@@ -89,6 +93,8 @@ export type ClientMsg =
 
 export type ServerMsg =
   | { t: 'room'; room: RoomInfo }
+  /** Khóa giữ chỗ, chỉ gửi cho chính người đó. */
+  | { t: 'key'; key: string }
   | { t: 'w'; a: number; w: Packed }
   | { t: 'pong'; c: number }
   | { t: 'err'; m: string; ask?: string };

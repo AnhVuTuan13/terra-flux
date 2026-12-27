@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -21,15 +21,18 @@ const MAX_ROOMS = 200;
 /** Phòng không còn ai sống 3 phút, phòng chờ không đua sống 10 phút. */
 const EMPTY_MS = 3 * 60_000;
 const WAIT_MS = 10 * 60_000;
+/** Giữ chỗ cho người rớt mạng: 60 giây khi đang đua, 20 giây ở phòng chờ. */
+const RACE_HOLD_MS = 60_000;
+const LOBBY_HOLD_MS = 20_000;
 
 export interface Running {
   port: number;
   close(): Promise<void>;
 }
 
-export async function startServer(opt: { port: number; host: string; dir: string; emptyMs?: number; waitMs?: number }): Promise<Running> {
+export async function startServer(opt: { port: number; host: string; dir: string; emptyMs?: number; waitMs?: number; raceHoldMs?: number; lobbyHoldMs?: number }): Promise<Running> {
   const rooms = new Map<string, Room>();
-  const life = { emptyMs: opt.emptyMs ?? EMPTY_MS, waitMs: opt.waitMs ?? WAIT_MS };
+  const life = { emptyMs: opt.emptyMs ?? EMPTY_MS, waitMs: opt.waitMs ?? WAIT_MS, raceHoldMs: opt.raceHoldMs ?? RACE_HOLD_MS, lobbyHoldMs: opt.lobbyHoldMs ?? LOBBY_HOLD_MS };
   /** Phòng vào được đứng trước, rồi tới phòng đông người. */
   const list = (): RoomRow[] =>
     [...rooms.values()]
@@ -43,33 +46,51 @@ export async function startServer(opt: { port: number; host: string; dir: string
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 1024 });
   const alive = new WeakSet<object>();
 
+  /** Phòng đua một mình không còn ai thì bỏ luôn. */
+  const tidy = (r: Room): void => {
+    if (!r.players.length && !r.row()) rooms.delete(r.code);
+  };
+
   wss.on('connection', (ws) => {
     const send = (m: ServerMsg): void => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
     };
     let room: Room | null = null;
     let me: Player | null = null;
-    const leave = (): void => {
-      if (room && me) {
-        room.remove(me);
-        if (!room.players.length && !room.row()) rooms.delete(room.code);
+    /** Rời hẳn (gone) hoặc chỉ rớt mạng. Chỗ đã được một kết nối mới nhận lại thì kết nối này không đụng tới nữa. */
+    const leave = (gone: boolean): void => {
+      if (room && me?.send === send) {
+        if (gone) room.remove(me);
+        else room.drop(me);
+        tidy(room);
       }
       room = me = null;
     };
     alive.add(ws);
     ws.on('pong', () => alive.add(ws));
     ws.on('error', (e) => console.warn(`[ws] ${e.message}`));
-    ws.on('close', leave);
+    ws.on('close', () => leave(false));
     ws.on('message', (data, binary) => {
       const m = binary ? null : parse(data.toString());
       if (!m) return;
       if (m.t === 'ping') return send({ t: 'pong', c: m.c });
-      if (m.t === 'leave') return leave();
-      if (m.t !== 'hello') {
-        if (room && me) room.handle(me, m);
+      if (m.t === 'leave') return leave(true);
+      if (m.t === 'back') {
+        const to = rooms.get(m.key.slice(0, 4));
+        const old = to?.players.find((p) => p.key === m.key);
+        if (old?.send === send) return;
+        leave(true);
+        if (!to || !old) return send({ t: 'err', m: 'Đã quá thời gian giữ chỗ hoặc phòng đã đóng.' });
+        if (!old.away) old.send({ t: 'err', m: 'Bạn đã vào lại phòng này ở cửa sổ khác.' });
+        room = to;
+        me = to.back(m.key, send);
         return;
       }
-      leave();
+      if (m.t !== 'hello') {
+        if (room && me?.send === send) room.handle(me, m);
+        return;
+      }
+      leave(true);
       let to: Room | undefined;
       if (m.join) {
         to = rooms.get(m.join);
@@ -80,7 +101,7 @@ export async function startServer(opt: { port: number; host: string; dir: string
         if (no) return send({ t: 'err', m: no, ask: to.code });
       } else {
         // Hết chỗ thì nhường chỗ của một phòng không còn ai.
-        if (rooms.size >= MAX_ROOMS) for (const r of rooms.values()) if (!r.players.length && rooms.delete(r.code)) break;
+        if (rooms.size >= MAX_ROOMS) for (const r of rooms.values()) if ((!r.players.length || (r.idle && !r.row())) && rooms.delete(r.code)) break;
         if (rooms.size >= MAX_ROOMS) return send({ t: 'err', m: 'Máy chủ đang đầy, thử lại sau.' });
         let code: string;
         do code = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
@@ -89,7 +110,8 @@ export async function startServer(opt: { port: number; host: string; dir: string
         rooms.set(code, to);
       }
       room = to;
-      me = { send, name: m.name, driver: m.driver, kart: m.kart, gear: m.gear, kit: m.kit, slot: 0, car: 0, queue: [], ack: 0, fat: 0 };
+      me = { send, name: m.name, driver: m.driver, kart: m.kart, gear: m.gear, kit: m.kit, slot: 0, car: 0, queue: [], ack: 0, fat: 0, quiet: 0, key: to.code + randomBytes(12).toString('hex'), away: 0 };
+      send({ t: 'key', key: me.key });
       // Vào lúc trận trước đã xong thì đưa cả phòng về sảnh.
       to.lobby();
       to.add(me);
@@ -108,18 +130,20 @@ export async function startServer(opt: { port: number; host: string; dir: string
   }, 4);
   const sweep = setInterval(() => {
     for (const r of rooms.values()) {
+      r.expire();
+      tidy(r);
       if (r.left() > 0) continue;
       rooms.delete(r.code);
       // Máy người chơi nhận tin này thì tự ngắt.
       for (const p of r.players) p.send({ t: 'err', m: 'Phòng chờ quá 10 phút nên đã tự đóng.' });
     }
-  }, Math.min(1000, life.emptyMs / 4, life.waitMs / 4));
+  }, Math.min(1000, ...Object.values(life).map((v) => v / 4)));
   const beat = setInterval(() => {
     for (const ws of wss.clients) {
       if (alive.delete(ws)) ws.ping();
       else ws.terminate();
     }
-  }, 10_000);
+  }, 5000);
   return {
     port: (http.address() as AddressInfo).port,
     close: () =>

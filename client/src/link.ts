@@ -7,11 +7,19 @@ export interface Pose {
   z: number;
   yaw: number;
 }
+/** Đang đua mà chừng này mili giây không có tin nào thì coi như đứt; ở phòng chờ ít tin hơn nên đợi lâu hơn. */
+const DEAF_RACE = 3000;
+const DEAF_LOBBY = 12_000;
+/** Mỗi lần thử nối được đợi chừng này; thử mãi không được thì thôi. */
+const TRY_MS = 5000;
+const GIVE_UP = 180_000;
+
 const poses = (w: World): Pose[] => w.cars.map(({ x, y, z, yaw }) => ({ x, y, z, yaw }));
 
 /**
  * Nối với máy chủ và tự tính trước: mỗi tick máy mình chạy luôn luật đua với phím vừa bấm;
  * khi có trạng thái thật thì lùi về đó, chạy lại các phím chưa được xác nhận, phần lệch tan dần vào hình.
+ * Đứt kết nối khi đã có chỗ thì tự nối lại bằng khóa giữ chỗ; trong lúc đó hình đứng yên.
  */
 export class Link {
   room: RoomInfo | null = null;
@@ -20,35 +28,106 @@ export class Link {
   onRoom: () => void = () => {};
   onError: (m: string, ask?: string) => void = () => {};
   onClose: () => void = () => {};
+  /** true: vừa đứt và đang nối lại; false: đã vào lại. */
+  onLost: (lost: boolean) => void = () => {};
+  /** Khóa giữ chỗ; rỗng là chưa có chỗ. */
+  key = '';
+  private lostAt = 0;
+  private tries = 0;
+  private timer = 0;
+  private heard = 0;
+  private looked = 0;
   private ws: WebSocket | null = null;
   private seq = 0;
   private pending: { q: number; b: number; s: number }[] = [];
   private from: Pose[] = [];
   private slack: Pose[] = [];
 
+  constructor() {
+    setInterval(() => this.watch(), 1000);
+    addEventListener('online', () => this.lost && this.retry(0));
+  }
+  get lost(): boolean {
+    return this.lostAt > 0;
+  }
+
   open(hello: ClientMsg): void {
     this.close();
+    this.connect(hello);
+  }
+  /** Vào lại chỗ cũ, dùng khi trang vừa tải lại. */
+  resume(key: string): void {
+    this.close();
+    this.key = key;
+    this.lose();
+  }
+  private connect(first: ClientMsg): void {
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     this.ws = ws;
+    this.heard = performance.now();
     ws.onopen = () => {
-      this.say(hello);
+      this.say(first);
       this.say({ t: 'ping', c: performance.now() });
     };
     ws.onmessage = (e) => {
-      if (this.ws === ws) this.take(JSON.parse(e.data as string) as ServerMsg);
+      if (this.ws !== ws) return;
+      this.heard = performance.now();
+      this.take(JSON.parse(e.data as string) as ServerMsg);
     };
     ws.onclose = () => {
       if (this.ws !== ws) return;
+      if (this.key) return this.lose();
       this.reset();
       this.onClose();
     };
   }
+  /** Rời hẳn: báo máy chủ để không giữ chỗ nữa. */
   close(): void {
     const ws = this.ws;
+    this.say({ t: 'leave' });
     this.reset();
     ws?.close();
   }
+
+  /** Kết nối đã đứt: dừng hình tại chỗ rồi thử nối lại, càng về sau càng thưa. */
+  private lose(): void {
+    const ws = this.ws;
+    this.ws = null;
+    ws?.close();
+    if (!this.lostAt) {
+      this.lostAt = performance.now();
+      this.tries = 0;
+      this.pending = [];
+      if (this.world) this.from = poses(this.world);
+      this.onLost(true);
+    }
+    if (performance.now() - this.lostAt > GIVE_UP) {
+      this.reset();
+      return this.onClose();
+    }
+    this.retry(Math.min(3000, 200 * 2 ** this.tries++));
+  }
+  private retry(ms: number): void {
+    clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => {
+      if (!this.ws) this.connect({ t: 'back', key: this.key });
+    }, ms);
+  }
+  /** Mạng có thể chết mà trình duyệt không báo, nên tự để ý khi im lặng quá lâu. */
+  private watch(): void {
+    const now = performance.now();
+    // Trang vừa bị treo hoặc máy vừa thức dậy: tin có thể đang chờ xử lý, đừng vội kết luận.
+    if (now - this.looked > 2500) this.heard = now;
+    this.looked = now;
+    if (!this.ws) return;
+    const quiet = now - this.heard;
+    if (this.lost ? quiet > TRY_MS : this.key && quiet > (this.room?.racing ? DEAF_RACE : DEAF_LOBBY)) return this.lose();
+    if (!this.world && quiet > 3000) this.say({ t: 'ping', c: now });
+  }
   private reset(): void {
+    clearTimeout(this.timer);
+    this.key = '';
+    this.lostAt = 0;
     this.ws = null;
     this.room = null;
     this.world = null;
@@ -67,9 +146,14 @@ export class Link {
         this.slack = [];
       }
       this.room = m.room;
+      if (this.lostAt) {
+        this.lostAt = 0;
+        this.onLost(false);
+      }
       this.onRoom();
     } else if (m.t === 'w') this.sync(m.a, m.w);
     else if (m.t === 'pong') this.ping = performance.now() - m.c;
+    else if (m.t === 'key') this.key = m.key;
     else this.onError(m.m, m.ask);
   }
 
@@ -102,7 +186,7 @@ export class Link {
   tick(b: number, s: number): void {
     const w = this.world;
     const me = this.room?.you;
-    if (!w || me === undefined) return;
+    if (!w || me === undefined || this.lostAt) return;
     const i = { q: ++this.seq, b, s };
     this.pending.push(i);
     this.say({ t: 'i', ...i });
