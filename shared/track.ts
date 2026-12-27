@@ -34,19 +34,26 @@ export interface Point {
   yaw: number;
   k: number;
 }
-/** Đường tắt trên mây: cung Bezier giữa hai điểm của đường chính, cao hơn mặt đường. */
+/** Đường tắt: cung Bezier giữa hai điểm của đường chính; trên mây, hoặc nhánh rẽ trên mặt đất. */
 export class Cut {
   static readonly WIDE = 4;
   readonly from: number;
   readonly to: number;
   readonly len: number;
+  /** Nhánh rẽ mặt đất: tách khỏi đường chính ở mép bên nào; 0 là đường mây. */
+  readonly side: number;
+  readonly top: number;
   private readonly pts: { x: number; z: number; yaw: number; y: number }[] = [];
 
-  constructor(from: number, to: number, a: Point, b: Point, bend: number, high: number) {
+  constructor(from: number, to: number, a: Point, b: Point, bend: number, high: number, side = 0, top = Infinity, roadY: (s: number) => number = () => 0) {
     this.from = from;
     this.to = to;
-    const px = [a.x, a.x + Math.sin(a.yaw) * bend, b.x - Math.sin(b.yaw) * bend, b.x];
-    const pz = [a.z, a.z + Math.cos(a.yaw) * bend, b.z - Math.cos(b.yaw) * bend, b.z];
+    this.side = side;
+    this.top = top;
+    // Nhánh mặt đất tách ra chếch chừng 20 độ rồi nhập lại cũng chếch như vậy.
+    const [ya, yb] = [a.yaw - side * 0.35, b.yaw + side * 0.35];
+    const px = [a.x, a.x + Math.sin(ya) * bend, b.x - Math.sin(yb) * bend, b.x];
+    const pz = [a.z, a.z + Math.cos(ya) * bend, b.z - Math.cos(yb) * bend, b.z];
     const at = (t: number): [number, number] => {
       const u = 1 - t;
       const k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
@@ -67,7 +74,14 @@ export class Cut {
       const t = i / n;
       // Về cuối thì hạ xuống sát mặt đường.
       const drop = Math.max(0, (t - 0.55) / 0.45);
-      this.pts.push({ x: p[0] + (q[0] - p[0]) * k, z: p[1] + (q[1] - p[1]) * k, yaw: Math.atan2(q[0] - p[0], q[1] - p[1]), y: a.y + (b.y - a.y) * t + high * (1 - drop * drop * (3 - 2 * drop)) + 0.25 });
+      let y = a.y + (b.y - a.y) * t + high * (1 - drop * drop * (3 - 2 * drop)) + 0.25;
+      if (side) {
+        // Hai đầu bám đúng mặt đường chính để chỗ tách và chỗ nhập không có bậc.
+        const u = Math.min(1, Math.max(0, (t - 0.25) / 0.5));
+        const w = u * u * (3 - 2 * u);
+        y = roadY(from + want) * (1 - w) + roadY(to - this.len + want) * w + high * Math.sin(t * Math.PI) ** 2;
+      }
+      this.pts.push({ x: p[0] + (q[0] - p[0]) * k, z: p[1] + (q[1] - p[1]) * k, yaw: Math.atan2(q[0] - p[0], q[1] - p[1]), y });
     }
   }
   /** t từ 0 tới 1 dọc đường tắt. */
@@ -195,7 +209,7 @@ export class Track {
     ];
     this.hazards = def.hazards.map((h) => ({ ...h, s: h.u * L }));
     this.zones = def.zones.map((h) => ({ ...h, s: h.u * L }));
-    this.cuts = (def.cuts ?? []).map((c) => new Cut(c.from * L, c.to * L, this.pointAt(c.from * L), this.pointAt(c.to * L), c.bend, c.high));
+    this.cuts = (def.cuts ?? []).map((c) => new Cut(c.from * L, c.to * L, this.pointAt(c.from * L, (c.side ?? 0) * 4.5), this.pointAt(c.to * L, (c.side ?? 0) * 4.5), c.bend, c.high, c.side, c.top, (s) => this.roadY(s)));
     this.cycle = def.phases.reduce((t, p) => t + p.sec * 60, 0);
   }
 
@@ -228,6 +242,14 @@ export class Track {
   gapAhead(s: number): number {
     return Math.min(Infinity, ...this.gaps.map((g) => this.along(g.from, s)).filter((d) => d > 0));
   }
+  /** Nửa bề ngang mặt đường; quãng hẹp thì thu dần trong 9 mét. */
+  half(s: number): number {
+    const u = this.wrap(s) / this.length;
+    const n = this.def.narrow?.find(({ at }) => u > at[0] && u < at[1]);
+    if (!n) return HALF_WIDTH;
+    const k = Math.min(1, (Math.min(u - n.at[0], n.at[1] - u) * this.length) / 9);
+    return HALF_WIDTH + (n.wide - HALF_WIDTH) * k * k * (3 - 2 * k);
+  }
   /** Quãng đường không có rào. */
   isOpen(s: number): boolean {
     const u = s / this.length;
@@ -243,13 +265,27 @@ export class Track {
     }
     return y;
   }
-  /** Đường phao: độ nhấp nhô (mét) và sức đung đưa ngang (0..1) lúc này; 0 ở đường thường. */
+  bridgeAt(s: number): NonNullable<MapDef['bridges']>[number] | undefined {
+    const u = this.wrap(s) / this.length;
+    return this.def.bridges?.find(({ at }) => u > at[0] && u < at[1]);
+  }
+  /** Vị trí s nằm ở miệng nhánh rẽ, bên side: chỗ đó không có rào. */
+  mouth(s: number, d: number): boolean {
+    if (!this.def.cuts) return false;
+    const p = this.pointAt(s, d);
+    return this.cuts.some((q) => {
+      if (!q.side || q.side !== Math.sign(d) || (Math.abs(this.along(s, q.from)) > 45 && Math.abs(this.along(s, q.to)) > 45)) return false;
+      const u = q.locate(p.x, p.z);
+      return u.t > 0 && u.t < 1 && Math.abs(u.d) < Cut.WIDE + 0.4;
+    });
+  }
+  /** Cầu phao, cầu treo: độ nhấp nhô (mét) và sức đung đưa ngang (0..1) lúc này; 0 ở đường thường. */
   bob(s: number, tick: number): { y: number; sway: number } {
-    const u = s / this.length;
-    const f = this.def.float?.find(([a, b]) => u > a && u < b);
-    if (!f) return { y: 0, sway: 0 };
-    const k = Math.min(1, (Math.min(u - f[0], f[1] - u) * this.length) / 9);
-    return { y: Math.sin(s * 0.21 - tick * 0.045) * 0.3 * k, sway: Math.sin(tick * 0.032) * k };
+    const f = this.bridgeAt(s);
+    if (!f || !(f.bob || f.sway)) return { y: 0, sway: 0 };
+    const u = this.wrap(s) / this.length;
+    const k = Math.min(1, (Math.min(u - f.at[0], f.at[1] - u) * this.length) / 9);
+    return { y: Math.sin(s * 0.21 - tick * 0.045) * f.bob * k, sway: Math.sin(tick * 0.032) * f.sway * k };
   }
   /** Đảo trôi trong vực. */
   isleAt(i: number, tick: number): { s: number; d: number; y: number; len: number; wide: number } {

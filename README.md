@@ -1,6 +1,6 @@
 # TERRA-FLUX
 
-Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Xe khung ống nhỏ, tay đua là ếch, cáo, tê tê và cá nóc. Có chín bản đồ, mỗi trận ba vòng.
+Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Xe khung ống nhỏ, tay đua là ếch, cáo, tê tê và cá nóc. Có mười hai bản đồ, mỗi trận ba vòng.
 
 ## Chạy
 
@@ -48,17 +48,34 @@ Dẫn đầu dễ ra đồ thủ, bị bỏ xa dễ ra đồ đuổi. Trúng đ�
 
 Mỗi bản đồ có hình đường, chướng ngại và lợi thế riêng. Chọn ở trang đầu hoặc trong phòng (chủ phòng); chọn Ngẫu nhiên thì mỗi trận một bản đồ khác.
 
+**Bốn mùa**
+
 | Bản đồ | Khó | Lợi |
 |---|---|---|
-| Mùa xuân | Đàn vịt qua đường, một cái vực | Chạy qua thảm hoa để nạp Flux |
-| Mùa hạ | Mưa làm đường trơn, dông thì sét đánh | Nắng: ô nhựa nóng phóng nhanh. Mưa: drift nạp Flux gấp đôi |
-| Mùa thu | Gió lạ thổi dạt xe, lốc lá cuốn xe | Chạy xuôi gió thì nhanh hơn hẳn |
-| Mùa đông | Cầu tuyết lăn, đường đóng băng, một cái vực | Trên băng xe lướt nhanh, drift nạp Flux gấp đôi |
-| Đồi núi | Quái thú đập tay xuống đường, đá lăn, vực sâu | Dốc cao: đổ dốc nhanh hơn hẳn |
-| Biển hồ | Sóng xô ngang, sóng lớn theo đợt, dòng xoáy, cua bò, đường phao không rào, cầu gãy | Dòng nước xanh đẩy xe đi tới; mép dòng xoáy phía giữa đường văng xe đi |
-| Bầu trời | Hai vực rất rộng phải căn lúc nhảy, nhiều quãng không rào, tối có mây dông | Luồng khí, đảo bay, hai đường tắt trên mây. Sáng có cầu vồng phóng, tối có sao nạp Flux |
-| Tết Nguyên Đán | Dây pháo nổ trên đường, múa lân đi ngang | Lì xì khắp đường: Flux và phóng nhanh |
-| Halloween | Ma bay ngang trong sương, bí ngô lăn, một cái vực | Kẹo hay ghẹo: phần lớn được phóng nhanh, đôi khi bị chậm |
+| Mùa xuân | Đàn vịt qua đường, cầu gỗ nhỏ, cánh hoa bay che mắt, một cái vực | Chạy qua thảm hoa để nạp Flux |
+| Mùa hạ | Mưa làm đường trơn, vũng nước lớn làm trượt bánh, dông thì sét đánh | Nắng: ô nhựa nóng phóng nhanh. Mưa: drift nạp Flux gấp đôi |
+| Mùa thu | Gió lạ thổi dạt xe, lốc lá cuốn xe, lá khô phủ đường rất trơn | Chạy xuôi gió thì nhanh hơn hẳn |
+| Mùa đông | Cầu tuyết lăn, cầu băng nứt vỡ, đường tuyết hẹp, một cái vực | Trên băng xe lướt nhanh, phải drift mới ôm được cua; drift nạp Flux gấp đôi |
+
+**Địa hình**
+
+| Bản đồ | Khó | Lợi |
+|---|---|---|
+| Đồi núi | Quái thú đập tay xuống đường, đá lăn, cầu treo đung đưa, dốc đứng, vực sâu | Đổ dốc nhanh hơn hẳn; nhánh đường đất bên phải ngắn hơn nhưng chậm |
+| Biển hồ | Sóng xô ngang, sóng lớn theo đợt, dòng xoáy, đường phao không rào, cầu gãy | Dòng nước xanh đẩy xe đi tới; lướt mép dòng xoáy thì được văng đi |
+| Bầu trời | Hai vực rất rộng phải căn đúng lúc nhảy, nhiều quãng không rào, tối có mây dông | Luồng khí đưa lên đường tắt trên mây; đảo bay làm bàn đạp. Sáng có cầu vồng, tối có sao |
+| Rừng nhiệt đới | Dây leo quật ngang, cây đổ chắn đường, bùn lầy | Nấm bật nhảy qua mọi thứ; hai đường đất tắt xuyên rừng |
+| Sa mạc | Bão cát mù mịt, xương rồng giữa đường, cồn cát sụt thành hố | Trượt dốc cát rất nhanh; ốc đảo nạp Flux |
+
+**Lễ hội và tương lai**
+
+| Bản đồ | Khó | Lợi |
+|---|---|---|
+| Tết Nguyên Đán | Dây pháo nổ trên đường, múa lân nhảy ngang theo nhịp trống | Lì xì khắp đường: Flux nhiều ít tùy vận may, kèm phóng nhanh |
+| Halloween | Ma bay ngang trong sương, bí ngô lăn, đường ma ám kéo xe, mạng nhện, một cái vực | Kẹo hay ghẹo: phần lớn được phóng nhanh, đôi khi bị chậm |
+| Thành phố tương lai | Tia laser quét ngang, cửa chắn tự động, băng chuyền đổi hướng | Đường năng lượng nạp Flux, bệ phóng tốc độ |
+
+Lợi thế có trần: hệ số nạp khi drift tối đa 2, Flux nạp tối đa 45 mỗi giây, tốc độ tối đa 48 m/s dù gộp bao nhiêu thứ. Các số này là `chargeMax`, `fluxRate`, `extraMax`, `maxTop` trong `TUNE`.
 
 ## Phòng
 

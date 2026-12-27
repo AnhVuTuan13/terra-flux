@@ -33,6 +33,14 @@ const trunk = cyl(0.22, 0.34, 2, 8);
 const tree = (bark: number, a: number, b: number, c: number): G =>
   merge([tint(trunk, bark, M(0, 1, 0)), tint(blob, a, M(0, 3.1, 0, 1.75)), tint(lump, b, M(0.7, 4.1, 0.3, 1.2)), tint(lump, c, M(-0.6, 4.4, -0.2, 1.05))]);
 const pine = (a: number, b: number, c: number): G[] => [tint(trunk, 0x8a5632, M(0, 0.8, 0)), tint(cone(1.8, 2.4), a, M(0, 2.6, 0)), tint(cone(1.4, 2.1), b, M(0, 4, 0)), tint(cone(0.95, 1.8), c, M(0, 5.3, 0))];
+/** Cột trụ xương rồng có hai nhánh. */
+const saguaro = (k = 1): G[] => [
+  tint(cyl(0.42, 0.48, 3, 12), 0x3f9a52, M(0, 1.5 * k, 0, 1, k, 1)),
+  tint(seed, 0x3f9a52, M(0, 3 * k, 0, 0.42)),
+  ...[-1, 1].flatMap((q) => [tint(cyl(0.2, 0.2, 0.8, 8), 0x4bab5e, M(q * 0.6, (1.3 + q * 0.25) * k, 0, 1, 1, 1, 0, 0, Math.PI / 2)), tint(cyl(0.2, 0.2, 0.9, 8), 0x4bab5e, M(q * 0.95, (1.3 + q * 0.25) * k + 0.4, 0)), tint(bead, 0x4bab5e, M(q * 0.95, (1.3 + q * 0.25) * k + 0.85, 0, 0.2)), tint(bead, 0x4bab5e, M(q * 0.95, (1.3 + q * 0.25) * k, 0, 0.2))]),
+  ...turn(8, (a) => tint(new THREE.BoxGeometry(0.05, 2.7, 0.05), 0xe9f5c8, M(Math.sin(a) * 0.45, 1.5 * k, Math.cos(a) * 0.45, 1, k, 1))),
+  tint(bead, 0xff6f9d, M(0, 3.45 * k, 0, 0.2, 0.14, 0.2)),
+];
 /** Cây cành trần có hoa: mai, đào. */
 const blossom = (petal: number, heart: number): G =>
   merge([
@@ -134,6 +142,40 @@ const PLANTS = {
   }),
   jack: (): Prop => ({ solid: merge(pumpkin()), glow: merge(jackFace()) }),
   grave: (): Prop => ({ solid: merge([tint(box(1.1, 1.2, 0.28, 0.08), 0x8b8a9c, M(0, 0.6, 0, 1, 1, 1, 0, 0, 0.08)), tint(cyl(0.55, 0.55, 0.28, 18), 0x8b8a9c, M(-0.08, 1.2, 0, 1, 1, 1, 0, Math.PI / 2, 0)), tint(seed, 0x5b5a45, M(0, 0.05, 0.9, 0.8, 0.22, 1.1))]) }),
+  /** Cây rừng cao, tán xoè nhiều tầng, dây leo rủ. */
+  jungle: (): Prop => ({
+    solid: merge([
+      tint(cyl(0.35, 0.75, 7, 9), 0x7a5a3c, M(0, 3.5, 0)),
+      ...turn(4, (a) => tint(cone(0.3, 1.6, 5), 0x7a5a3c, M(Math.sin(a) * 0.75, 0.6, Math.cos(a) * 0.75, 1, 1, 1, a, -0.35))),
+      ...turn(6, (a, i) => tint(lump, i % 2 ? 0x2f9a4a : 0x46b552, M(Math.sin(a) * 1.7, 6.8 + (i % 2) * 0.8, Math.cos(a) * 1.7, 1.7, 0.9, 1.7))),
+      tint(lump, 0x5cc85c, M(0, 8.1, 0, 1.9, 1.1, 1.9)),
+      ...turn(5, (a, i) => tint(cyl(0.05, 0.05, 2.6 + (i % 2), 5), 0x4f8f3a, M(Math.sin(a) * 2.2, 5.3, Math.cos(a) * 2.2))),
+    ]),
+  }),
+  fern: (): Prop => ({
+    solid: merge([...turn(9, (a, i) => tint(bead, i % 2 ? 0x37a34c : 0x58c25a, M(Math.sin(a) * 0.85, 0.75, Math.cos(a) * 0.85, 0.24, 0.07, 1.05, a, -0.55))), ...[0, 2.1, 4.2].map((a) => tint(bead, 0xff5f7e, M(Math.sin(a) * 0.35, 1.25, Math.cos(a) * 0.35, 0.22, 0.3, 0.22)))]),
+  }),
+  banana: (): Prop => ({
+    solid: merge([tint(cyl(0.24, 0.34, 2.6, 8), 0x8fae4a, M(0, 1.3, 0)), ...turn(7, (a, i) => tint(seed, i % 2 ? 0x4fbf4a : 0x76d455, M(Math.sin(a) * 1.2, 2.9 - (i % 2) * 0.25, Math.cos(a) * 1.2, 0.48, 0.07, 1.35, a, -0.25))), ...turn(6, (a) => tint(seed, 0xffd23f, M(Math.sin(a) * 0.24, 2.05, Math.cos(a) * 0.24, 0.1, 0.32, 0.1)))]),
+  }),
+  cactus: (): Prop => ({ solid: merge(saguaro(1.2)) }),
+  barrel: (): Prop => ({ solid: merge([...turn(8, (a) => tint(seed, 0x4bab5e, M(Math.sin(a) * 0.3, 0.55, Math.cos(a) * 0.3, 0.42, 0.62, 0.42))), ...turn(5, (a) => tint(bead, 0xffc414, M(Math.sin(a) * 0.25, 1.18, Math.cos(a) * 0.25, 0.14)))]) }),
+  mesa: (): Prop => ({ solid: merge([tint(cyl(1.7, 2.2, 1.6, 9), 0xc9713f, M(0, 0.8, 0)), tint(cyl(1.5, 1.75, 1.2, 9), 0xe09255, M(0, 2.1, 0)), tint(cyl(1.35, 1.5, 0.9, 9), 0xc9713f, M(0, 3.1, 0))]) }),
+  bones: (): Prop => ({ solid: merge([...[0, 1, 2, 3].map((i) => tint(new THREE.TorusGeometry(0.8 - i * 0.1, 0.09, 6, 12, Math.PI), 0xfff6e0, M(0, 0, i * 0.55 - 0.8))), tint(orb, 0xfff6e0, M(0, 0.45, 1.6, 0.5, 0.45, 0.7)), ...[-0.2, 0.2].map((x) => tint(orb, 0x4a3b30, M(x, 0.6, 2.1, 0.12)))]) }),
+  tower: (): Prop => ({
+    solid: merge([tint(box(5, 20, 5, 0.3), 0x4a5a96, M(0, 10, 0)), tint(box(3.6, 6, 3.6, 0.3), 0x5d6fb3, M(0, 23, 0)), tint(cyl(0.12, 0.2, 5, 6), 0xdfe6ff, M(0, 28.5, 0))]),
+    glow: merge([...[3, 6.4, 9.8, 13.2, 16.6].flatMap((y, i) => [tint(box(5.12, 0.7, 5.12, 0.05), i % 2 ? 0x57e6ff : 0xffe9a8, M(0, y, 0))]), tint(box(3.72, 0.4, 3.72, 0.05), 0xff5fc8, M(0, 24.5, 0)), tint(orb, 0xff5fc8, M(0, 31, 0, 0.45))]),
+  }),
+  spire: (): Prop => ({
+    solid: merge([tint(cyl(1.9, 2.7, 17, 14), 0x76639f, M(0, 8.5, 0)), tint(dome, 0xa1e9ff, M(0, 17, 0, 2.1, 2.5, 2.1))]),
+    glow: merge([4, 8, 12, 15.5].map((y, i) => tint(new THREE.TorusGeometry(2.72 - y * 0.045, 0.16, 6, 24), i % 2 ? 0xff7ad9 : 0x57e6ff, M(0, y, 0, 1, 1, 1, 0, Math.PI / 2)))),
+  }),
+  /** Cây ánh sáng trong bồn. */
+  holo: (): Prop => ({
+    solid: merge([tint(cyl(1.1, 0.9, 0.7, 12), 0xe6ecff, M(0, 0.35, 0)), tint(cyl(0.14, 0.2, 2.2, 8), 0xe6ecff, M(0, 1.7, 0))]),
+    glow: merge([tint(lump, 0x5ff2c4, M(0, 3.5, 0, 1.25)), tint(lump, 0x9dffdf, M(0.6, 4.4, 0.2, 0.75)), tint(new THREE.TorusGeometry(1.7, 0.05, 6, 28), 0x57e6ff, M(0, 3.4, 0, 1, 1, 1, 0, Math.PI / 2.4))]),
+  }),
+  lamp: (): Prop => ({ solid: merge([tint(cyl(0.1, 0.16, 5, 8), 0xe6ecff, M(0, 2.5, 0)), tint(box(1.8, 0.16, 0.4, 0.06), 0xe6ecff, M(0.7, 5, 0))]), glow: tint(box(1.4, 0.1, 0.3, 0.04), 0x9fefff, M(0.8, 4.88, 0)) }),
 } satisfies Record<string, () => Prop>;
 export type PlantId = keyof typeof PLANTS;
 export const plant = (id: PlantId): Prop => PLANTS[id]();
@@ -146,7 +188,7 @@ export function creature(look: Look): Prop {
     case 'duck': {
       const one = (x: number, z: number, k: number, body: number): G[] =>
         [tint(orb, body, M(0, 0.62, 0, 0.62, 0.5, 0.85)), tint(orb, body, M(0, 1.3, 0.5, 0.42)), tint(cone(0.3, 0.5, 10), body, M(0, 0.85, -0.85, 1, 1, 0.6, 0, -0.9)), tint(box(0.42, 0.12, 0.42, 0.05), 0xff8a1f, M(0, 1.22, 0.98)), ...eyes(1.42, 0.8, 0.2, 0.1), ...[-0.25, 0.25].map((q) => tint(box(0.2, 0.16, 0.36, 0.04), 0xff8a1f, M(q, 0.09, 0.1)))].map((g) => g.applyMatrix4(M(x, 0, z, k)));
-      return { solid: merge([...one(0, 0.9, 1.15, 0xffffff), ...one(0.15, -0.75, 0.6, 0xffd84a), ...one(-0.15, -1.75, 0.6, 0xffd84a), ...one(0.1, -2.7, 0.6, 0xffd84a)]) };
+      return { solid: merge([...one(0, 0, 1.15, 0xffffff), ...one(0.15, -1.75, 0.65, 0xffd84a), ...one(-0.15, -2.8, 0.65, 0xffd84a), ...one(0.12, -3.85, 0.65, 0xffd84a), ...one(-0.1, -4.85, 0.6, 0xffd84a)]) };
     }
     case 'crab':
       return {
@@ -224,9 +266,65 @@ export function creature(look: Look): Prop {
       const s = new THREE.Shape([[0, 0], [1.5, 4.2], [0.5, 4.2], [2.2, 9], [0.9, 9], [2.6, 15], [0.2, 15], [-1, 8], [0.3, 8], [-0.8, 3.6], [0.35, 3.6]].map(([x, y]) => new THREE.Vector2(x, y)));
       return { glow: tint(new THREE.ExtrudeGeometry(s, { depth: 0.4, bevelEnabled: false }), 0xfff3a0) };
     }
+    case 'crack':
+    case 'sink':
+      return {};
+    case 'vine':
+      // Gốc ở trên cao, dây dài 1 mét để kéo giãn theo cú đung đưa.
+      return {
+        solid: merge([
+          tint(cyl(0.16, 0.2, 1, 8), 0x5a9a3f, M(0, -0.5, 0)),
+          ...Array.from({ length: 9 }, (_, i) => tint(seed, i % 2 ? 0x3aa24a : 0x74cf58, M(i % 2 ? 0.42 : -0.42, -0.12 - i * 0.1, 0, 0.42, 0.022, 0.26, 0, 0, i % 2 ? -0.03 : 0.03))),
+          tint(orb, 0x6fbf4a, M(0, -0.97, 0, 0.62, 0.065, 0.62)),
+          ...turn(6, (a) => tint(orb, 0xff5f9a, M(Math.sin(a) * 0.5, -0.97, Math.cos(a) * 0.5, 0.24, 0.026, 0.24))),
+        ]),
+      };
+    case 'laser':
+      return { solid: merge([tint(box(1.2, 0.7, 1.2, 0.2), 0x2b2f4a, M(0, 7.3, 0))]), glow: merge([tint(cyl(0.16, 0.16, 7, 8), 0xff3f5f, M(0, 3.5, 0)), tint(cyl(0.05, 0.05, 7, 6), 0xffffff, M(0, 3.5, 0.13)), tint(cyl(0.7, 0.7, 0.06, 18), 0xff3f5f, M(0, 0.1, 0))]) };
+    case 'gate':
+      return {
+        solid: merge([tint(box(5, 2.5, 0.6, 0.18), 0xf4f6ff, M(0, 1.25, 0)), ...[-1.8, -0.6, 0.6, 1.8].map((x) => tint(box(0.5, 2.3, 0.64, 0.06), 0xff7a2f, M(x, 1.25, 0, 1, 1, 1, 0, 0, 0.32)))]),
+        glow: tint(box(5, 0.24, 0.7, 0.08), 0xff3f5f, M(0, 2.55, 0)),
+      };
+    case 'log':
+      return {
+        solid: merge([
+          tint(cyl(0.48, 0.66, 10.4, 11), 0x7a5a3c, M(0, 5.2, 0)),
+          ...[2.4, 4.6, 7].map((y) => tint(cyl(0.6, 0.62, 0.35, 11), 0x64462c, M(0, y, 0))),
+          ...turn(6, (a, i) => tint(lump, i % 2 ? 0x2f9a4a : 0x5cc85c, M(Math.sin(a) * 0.75, 9.8 + (i % 2) * 0.5, Math.cos(a) * 0.75, 0.85, 0.7, 0.85))),
+        ]),
+      };
+    case 'cactus':
+      return { solid: merge([...saguaro(), ...turn(7, (a, i) => tint(chunk, i % 2 ? 0xd8a86a : 0xc08a50, M(Math.sin(a) * 0.75, 0.08, Math.cos(a) * 0.75, 0.3)))]) };
     case 'fist':
       return { solid: merge([tint(box(2.5, 2, 2.6, 0.5), 0xa3c266, M(0, 1.1, 0)), ...[-0.95, -0.32, 0.32, 0.95].map((x) => tint(box(0.62, 1, 1, 0.26), 0xb7d47c, M(x, 0.62, 1.2))), tint(box(0.8, 0.8, 1.5, 0.3), 0xb7d47c, M(1.4, 0.8, 0.4))]) };
   }
+}
+
+/** Khung đứng yên đi kèm vài chướng ngại: giàn dây leo, giàn laser, cổng tự động. */
+export function frame(look: Look): Prop | null {
+  const W = 11.4;
+  if (look === 'vine')
+    return { solid: merge([...[-1, 1].flatMap((q) => [tint(cyl(0.5, 0.85, 12, 9), 0x7a5a3c, M(q * W, 5.6, 0)), ...turn(5, (a, i) => tint(lump, i % 2 ? 0x2f9a4a : 0x5cc85c, M(q * W + Math.sin(a) * 1.7, 11.6 + (i % 2) * 0.8, Math.cos(a) * 1.7, 1.7, 1, 1.7)))]), tint(cyl(0.34, 0.34, W * 2, 8), 0x8a6844, M(0, 10.6, 0, 1, 1, 1, 0, 0, Math.PI / 2)), ...[-7, -3.5, 3.5, 7].map((x) => tint(lump, 0x46b552, M(x, 10.7, 0, 0.9, 0.6, 0.9)))]) };
+  if (look === 'laser')
+    return { solid: merge([...[-1, 1].map((q) => tint(box(0.8, 8, 0.8, 0.2), 0xdfe6ff, M(q * W, 3.9, 0))), tint(box(W * 2 + 0.8, 0.7, 0.9, 0.2), 0x53609c, M(0, 7.9, 0))]), glow: tint(box(W * 2, 0.14, 0.95, 0.04), 0xff4a6a, M(0, 7.5, 0)) };
+  if (look === 'gate')
+    return { solid: merge([...[-1, 1].map((q) => tint(box(1, 6.4, 1, 0.24), 0x53609c, M(q * (W - 1.4), 3.1, 0))), tint(box(W * 2 - 1.8, 1, 1.1, 0.24), 0xdfe6ff, M(0, 6.4, 0))]), glow: merge([-1, 1].map((q) => tint(box(0.2, 5, 1.05, 0.04), 0xffc44a, M(q * (W - 1.4), 3, 0)))) };
+  return null;
+}
+
+/** Biển báo có đèn ở hai lề, chỗ có đàn vật sang đường. */
+export function crossing(): { post: G; lamp: G } {
+  const s = new THREE.Shape([new THREE.Vector2(0, 1), new THREE.Vector2(0.95, -0.65), new THREE.Vector2(-0.95, -0.65)]);
+  const plate = (k: number, d: number): G => {
+    const g = new THREE.ExtrudeGeometry(s, { depth: d, bevelSize: 0.07, bevelThickness: 0.03, bevelSegments: 2 });
+    g.scale(k, k, 1);
+    return g;
+  };
+  return {
+    post: merge([tint(cyl(0.09, 0.09, 2.7, 8), 0xffffff, M(0, 1.35, 0)), tint(plate(1, 0.1), 0xf2553f, M(0, 3, -0.06)), tint(plate(0.72, 0.1), 0xffffff, M(0, 2.98, 0)), tint(box(0.16, 0.6, 0.1, 0.05), 0x1c1f2c, M(0, 3.05, 0.12)), tint(orb, 0x1c1f2c, M(0, 2.6, 0.12, 0.1))]),
+    lamp: merge([-0.42, 0.42].map((x) => tint(orb, 0xffb21e, M(x, 4.35, 0, 0.27)))),
+  };
 }
 
 /** Quái thú đứng cạnh đường, quay mặt về +z. Tay vẽ riêng vì cử động. */
@@ -257,4 +355,33 @@ export function gift(look: 'star' | 'money' | 'candy'): Prop {
   if (look === 'money') return { solid: merge([tint(box(1.1, 1.6, 0.16, 0.06), 0xe3342f), tint(box(1.14, 0.12, 0.2, 0.03), 0xffd23f, M(0, 0.42, 0)), tint(cyl(0.3, 0.3, 0.22, 20), 0xffd23f, M(0, -0.12, 0, 1, 1, 1, 0, Math.PI / 2))]) };
   return { solid: merge([tint(orb, 0xff7fd0, M(0, 0, 0, 0.62)), tint(ring(0.52, 0.12), 0xffffff, M(0, 0, 0, 1, 1, 1, 0.5)), ...[-1, 1].map((q) => tint(cone(0.42, 0.6, 10), 0x8b5cf0, M(q * 0.85, 0, 0, 1, 1, 1, 0, 0, q * (Math.PI / 2))))]) };
 }
-export { bead, blob, cone, cyl, orb, turn };
+/** Nấm bật: thân ngắn, mũ to dẹt cho xe nhảy lên. */
+export const bouncer = (): Prop => ({
+  solid: merge([
+    tint(cyl(0.6, 0.8, 0.5, 14), 0xfff1da, M(0, 0.2, 0)),
+    tint(dome, 0xff5fa8, M(0, 0.32, 0, 2.05, 0.6, 2.05)),
+    ...turn(6, (a) => tint(orb, 0xffffff, M(Math.sin(a) * 1.3, 0.76, Math.cos(a) * 1.3, 0.34, 0.09, 0.34))),
+    tint(orb, 0xffffff, M(0, 0.92, 0, 0.42, 0.08, 0.42)),
+  ]),
+});
+/** Cổng hoa: hai cột và một vòm phủ mai, đào, đèn lồng. */
+export function flowerGate(): Prop {
+  const W = 10.2;
+  const arch = (i: number, n: number): [number, number] => {
+    const a = (i / n) * Math.PI;
+    return [Math.cos(a) * W, 3.6 + Math.sin(a) * 4.6];
+  };
+  return {
+    solid: merge([
+      ...[-1, 1].flatMap((q) => [tint(cyl(0.42, 0.5, 4.2, 12), 0xc8242b, M(q * W, 2, 0)), tint(cyl(0.72, 0.82, 0.6, 12), 0xffd23f, M(q * W, 0.2, 0))]),
+      ...Array.from({ length: 24 }, (_, i) => tint(orb, 0xc8242b, M(...arch(i + 0.5, 24), 0, 0.5))),
+      ...Array.from({ length: 46 }, (_, i) => {
+        const [x, y] = arch(i + 0.5, 46);
+        return tint(lump, [0xffd23f, 0xff7fa8, 0xfff0a0, 0xffc4d8][i % 4]!, M(x + Math.sin(i * 5) * 0.4, y + 0.25 + Math.cos(i * 3) * 0.35, i % 2 ? 0.42 : -0.42, 0.52 + (i % 3) * 0.12));
+      }),
+      ...[-0.5, 0.5].flatMap((q) => [tint(cyl(0.24, 0.24, 0.12, 10), 0xffd23f, M(q * 9, 6.35, 0)), tint(cyl(0.04, 0.04, 0.8, 5), 0xffd23f, M(q * 9, 6.7, 0))]),
+    ]),
+    glow: merge([-0.5, 0.5].map((q) => tint(orb, 0xff4a35, M(q * 9, 5.85, 0, 0.62, 0.5, 0.62)))),
+  };
+}
+export { bead, blob, box, cone, cyl, orb, turn };

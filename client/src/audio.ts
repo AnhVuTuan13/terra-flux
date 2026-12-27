@@ -138,6 +138,14 @@ export class Sound {
   pop(k: number): void {
     if (k > 0) this.hiss(1800 + Math.random() * 1600, 500, 0.07, 0.8 * k);
   }
+  drum(k: number): void {
+    if (k <= 0) return;
+    this.tone(150, 62, 0.22, 0.6 * k, 'triangle');
+    this.hiss(700, 250, 0.06, 0.3 * k);
+  }
+  boing(k: number): void {
+    if (k > 0) this.tone(180, 640, 0.24, 0.35 * k);
+  }
   treat(good: boolean): void {
     (good ? [784, 1047, 1319] : [420, 330, 240]).forEach((f, i) => this.tone(f, f, 0.08, 0.18, good ? 'triangle' : 'square', i * 0.05));
   }

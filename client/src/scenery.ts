@@ -5,7 +5,7 @@ import { TUNE } from '../../shared/sim.ts';
 import type { MapId } from '../../shared/maps.ts';
 import { Cut, HALF_WIDTH, trackOf, type Track } from '../../shared/track.ts';
 import { merge, tint } from './bake.ts';
-import { blob, cone, cyl, glow, M, orb, plant, toy, turn, type Prop } from './props.ts';
+import { blob, cone, cyl, flowerGate, glow, M, orb, plant, toy, turn, type Prop } from './props.ts';
 import { Air, Sky } from './sky.ts';
 import { THEMES, type Theme } from './themes.ts';
 
@@ -46,6 +46,11 @@ class Land {
       const g = T.gaps.find((q) => s > q.from - 14 && s < q.to);
       return { s, x: p.x, z: p.z, y: g ? T.roadY(g.to + 1) : p.y };
     });
+    // Nhánh rẽ cũng cần đất phẳng đỡ bên dưới.
+    for (const q of T.cuts) if (q.side) for (let m = 0; m <= q.len; m += 3) {
+      const p = q.at(m / q.len);
+      this.coarse.push({ s: q.from + (m / q.len) * (q.to - q.from), x: p.x, z: p.z, y: p.y });
+    }
     const xs = this.coarse.map((p) => p.x);
     const zs = this.coarse.map((p) => p.z);
     [this.x0, this.x1, this.z0, this.z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
@@ -73,10 +78,13 @@ class Land {
     if (this.look.land === 'sea') h = y - 0.4 + (SEA - 3 - y) * smooth(11, 24 + bump * 9, d) + smooth(60, 85, d) * smooth(0.95, 1.3, bump) * 9;
     else h = y - 0.4 + smooth(15, 75, d) * bump * this.look.relief - smooth(10, 26, d) * y * 0.25;
     let dig = 0;
-    // Dưới đường phao là nước, không phải bãi cát.
-    for (const [a, b] of T.def.float ?? []) {
-      const k = smooth(-3, 6, Math.min(s - a * T.length, b * T.length - s));
-      h += (SEA - 3 - h) * k;
+    // Dưới cầu là nước hoặc khe sâu.
+    for (const q of T.def.bridges ?? []) {
+      const sea = this.look.land === 'sea';
+      const inside = Math.min(s - q.at[0] * T.length, q.at[1] * T.length - s);
+      const k = smooth(sea ? -3 : -2.5, sea ? 6 : 5, inside) * (sea ? 1 : smooth(46, 20, d));
+      h += ((sea ? SEA - 3 : y - (q.look === 'rope' ? 15 : 6.5)) - h) * k;
+      if (!sea) dig = Math.max(dig, k);
     }
     for (const g of T.gaps) {
       const m = T.pointAt(g.mid);
@@ -144,7 +152,8 @@ function road(T: Track, look: Theme): THREE.Mesh {
   const col: number[] = [];
   const c = new THREE.Color();
   const at = (s: number, d: number, y: number): [number, number, number] => {
-    const p = T.pointAt(s, d);
+    // Quãng hẹp thì cả mặt cắt ngang thu lại.
+    const p = T.pointAt(s, (d * T.half(s)) / HALF_WIDTH);
     return [p.x, p.y + y, p.z];
   };
   const quad = (s0: number, s1: number, d0: number, y0: number, d1: number, y1: number, color: number): void => {
@@ -161,7 +170,7 @@ function road(T: Track, look: Theme): THREE.Mesh {
   for (let i = 0; i < n; i++) {
     let s0 = (i * L) / n;
     let s1 = ((i + 1) * L) / n;
-    if (T.gaps.some((g) => s0 > g.from && s1 < g.to) || T.def.float?.some(([a, b]) => s0 > a * L && s1 < b * L)) continue;
+    if (T.gaps.some((g) => s0 > g.from && s1 < g.to) || T.def.bridges?.some(({ at }) => s0 > at[0] * L && s1 < at[1] * L)) continue;
     for (const g of T.gaps) {
       if (s1 > g.from && s0 < g.from) s1 = g.from - 0.001;
       if (s0 < g.to && s1 > g.to) s0 = g.to + 0.001;
@@ -226,11 +235,22 @@ function rails(T: Track, look: Theme): THREE.InstancedMesh {
   const n = Math.round(T.length / 2.3);
   for (let i = 0; i < n; i++) {
     const s = (i * T.length) / n;
-    if (T.isOpen(s) || T.gaps.some((g) => s > g.from - 1 && s < g.to + 1)) continue;
-    for (const d of [-HALF_WIDTH - 0.45, HALF_WIDTH + 0.45]) {
+    if (T.isOpen(s) || T.gaps.some((g) => s > g.from - 1 && s < g.to + 1) || T.bridgeAt(s)?.look === 'rope') continue;
+    for (const d of [-T.half(s) - 0.45, T.half(s) + 0.45]) {
+      if (T.mouth(s, d)) continue;
       const p = T.pointAt(s, d);
       const k = 1 + p.k * -d;
       list.push({ m: M(p.x, p.y + 0.36, p.z, 1, 1, k, p.yaw), color: look.rail[Math.floor(i / 2) % 4]! });
+    }
+  }
+  for (const q of T.cuts) {
+    if (!q.side) continue;
+    for (let m = 0; m < q.len; m += 2.3) {
+      for (const d of [-Cut.WIDE - 0.45, Cut.WIDE + 0.45]) {
+        const p = q.at(m / q.len, d);
+        const main = T.locate(p.x, p.z, m < q.len / 2 ? q.from + m : q.to - q.len + m);
+        if (Math.abs(main.d) > T.half(main.s) + 0.7) list.push({ m: M(p.x, p.y + 0.34, p.z, 0.85, 0.9, 1, p.yaw), color: look.rail[Math.floor(m / 4.6) % 4]! });
+      }
     }
   }
   return scatter(new RoundedBoxGeometry(0.62, 0.82, 2.22, 2, 0.2), plain, list);
@@ -300,6 +320,38 @@ function plants(land: Land): THREE.Object3D[] {
     lists[kind]!.push({ m: M(x, g.y - 0.15, z, k, k * (0.9 + rnd() * 0.25), k, rnd() * 6.28) });
   }
   return look.plants.flatMap(([id], i) => spread(plant(id), lists[i]!));
+}
+
+/** Nhánh rẽ: đường đất có hai vệt bánh xe, chỉ vẽ phần nằm ngoài đường chính. */
+function dirtRoad(T: Track, q: Cut, look: Theme): THREE.Mesh {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const c = new THREE.Color();
+  const base = new THREE.Color(look.edge).lerp(new THREE.Color(0x9a6a3c), 0.55);
+  const n = Math.round(q.len / 1.2);
+  const W = Cut.WIDE + 0.9;
+  const cols: [number, number, number][] = [[-W, -2, 1], [-2, -0.9, 0.78], [-0.9, 0.9, 1.06], [0.9, 2, 0.78], [2, W, 1]];
+  for (let i = 0; i < n; i++) {
+    for (const [a, b, k] of cols) {
+      const p = [q.at(i / n, a), q.at((i + 1) / n, a), q.at((i + 1) / n, b), q.at(i / n, b)];
+      const m = (i / n) * q.len;
+      const off = p.map((e) => {
+        const at = T.locate(e.x, e.z, m < q.len / 2 ? q.from + m : q.to - q.len + m);
+        return Math.abs(at.d) - T.half(at.s);
+      });
+      if (Math.max(...off) < -2.6) continue;
+      for (const j of [0, 1, 2, 0, 2, 3]) pos.push(p[j]!.x, p[j]!.y + (off[j]! < 0 ? 0.03 : 0.09), p[j]!.z);
+      c.copy(base).multiplyScalar(k * (i % 4 < 2 ? 1 : 0.96));
+      for (let j = 0; j < 6; j++) col.push(c.r, c.g, c.b);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
+  m.receiveShadow = true;
+  return m;
 }
 
 /** Mặt đường tắt: dải mây phẳng có vạch chỉ lối. */
@@ -393,6 +445,66 @@ function landmarks(land: Land): THREE.Object3D[] {
       if (land.at(x, z).d > 28) isles.push({ m: M(x, 4 + rnd() * 16, z, 1 + rnd() * 1.6, undefined, undefined, rnd() * 6) });
     }
     out.push(scatter(isle, toy, isles, false));
+  }
+  // Miệng nhánh rẽ có bảng mũi tên gỗ.
+  const arrow = new THREE.Shape([[-1.1, -0.42], [0.45, -0.42], [0.45, -0.8], [1.35, 0], [0.45, 0.8], [0.45, 0.42], [-1.1, 0.42]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const wood = new THREE.ExtrudeGeometry(arrow, { depth: 0.16, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2 });
+  for (const q of T.cuts) if (q.side) {
+    const p = T.pointAt(q.from - 7, q.side * (HALF_WIDTH + 1.7));
+    // Bảng quay mặt về xe đang tới nên trái phải bị đảo.
+    out.push(dirtRoad(T, q, look), ...spread({ solid: merge([tint(cyl(0.12, 0.15, 3.4, 8), 0x7a5a3c, M(0, 1.6, 0)), tint(wood, 0xffd23f, M(0, 3, 0, 1.25, 1.25, 1, q.side > 0 ? 0 : Math.PI))]) }, [{ m: M(p.x, p.y, p.z, 1, 1, 1, p.yaw + Math.PI) }]));
+  }
+  if (look.land === 'hill') {
+    for (const q of T.def.bridges ?? []) {
+      if (q.look === 'rope') continue;
+      const m = T.pointAt(((q.at[0] + q.at[1]) / 2) * T.length);
+      const pond = new THREE.Mesh(new THREE.CircleGeometry(1, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: look.water, roughness: 0.12, metalness: 0.1 }));
+      pond.position.set(m.x, m.y - 3.6, m.z);
+      pond.scale.set(40, 1, ((q.at[1] - q.at[0]) * T.length) / 2 + 3);
+      pond.rotation.y = m.yaw;
+      out.push(pond);
+    }
+  }
+  if (T.def.gates) out.push(...spread(flowerGate(), T.def.gates.map((u) => {
+    const p = T.pointAt(u * T.length);
+    return { m: M(p.x, p.y, p.z, 1, 1, 1, p.yaw) };
+  })));
+  /** Chỗ đất trống cách đường chừng near..far mét. */
+  const clear = (n: number, near: number, wide: number, size: (i: number) => number): { m: THREE.Matrix4 }[] => {
+    const at: { x: number; z: number; m: THREE.Matrix4 }[] = [];
+    for (let i = 0; i < 900 && at.length < n; i++) {
+      const x = land.x0 - 40 + rnd() * (land.x1 - land.x0 + 80);
+      const z = land.z0 - 40 + rnd() * (land.z1 - land.z0 + 80);
+      const g = land.at(x, z);
+      if (g.d < near || g.d > wide || g.dig || at.some((o) => Math.hypot(o.x - x, o.z - z) < 70)) continue;
+      const k = size(at.length);
+      at.push({ x, z, m: M(x, g.y - 0.4, z, k, k, k, rnd() * 6) });
+    }
+    return at;
+  };
+  if (T.id === 'tet') out.push(...spread(plant('cake'), clear(5, 19, 32, (i) => 4.4 + (i % 2) * 1.2)), ...spread(plant('mai'), clear(4, 18, 30, () => 2.6)), ...spread(plant('dao'), clear(4, 18, 30, () => 2.6)));
+  if (T.id === 'ma') {
+    // Bí ngô phát sáng dọc hai lề đường ma ám.
+    const row: { m: THREE.Matrix4 }[] = [];
+    for (const z of T.zones) if (z.kind === 'haunt') for (let s = z.s - z.len; s <= z.s + z.len; s += 6.5) for (const q of [-1, 1]) {
+      const p = T.pointAt(s, q * (HALF_WIDTH + 2.1));
+      row.push({ m: M(p.x, p.y, p.z, 0.95, undefined, undefined, p.yaw + Math.PI + q * 0.5) });
+    }
+    out.push(...spread(plant('jack'), row));
+  }
+  if (T.id === 'cat') {
+    const pyramid = merge(Array.from({ length: 9 }, (_, i) => tint(new THREE.BoxGeometry(1.8 - i * 0.2, 0.16, 1.8 - i * 0.2), i % 2 ? 0xe0ac5c : 0xd09a4c, M(0, 0.08 + i * 0.16, 0))));
+    out.push(...spread({ solid: pyramid }, clear(3, 42, 95, (i) => 20 + i * 5)));
+  }
+  if (T.id === 'pho') {
+    // Vòng sáng ôm quanh đường.
+    const hoop: { m: THREE.Matrix4 }[] = [];
+    for (let s = 60; s < T.length - 40; s += 74) {
+      if (T.hazards.some((h) => Math.abs(T.along(h.s, s)) < 14)) continue;
+      const p = T.pointAt(s);
+      hoop.push({ m: M(p.x, p.y, p.z, 1, 1, 1, p.yaw) });
+    }
+    out.push(...spread({ glow: merge([tint(new THREE.TorusGeometry(10.6, 0.22, 8, 40, Math.PI), 0x57e6ff), tint(new THREE.TorusGeometry(11.3, 0.12, 8, 40, Math.PI), 0xff5fc8)]) }, hoop, false));
   }
   if (T.id === 'tet' || T.id === 'ma') {
     // Dây đèn vắt ngang đường.

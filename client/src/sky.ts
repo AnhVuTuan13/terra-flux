@@ -64,6 +64,8 @@ export class Sky {
 }
 
 const COLORS: Partial<Record<Falling, number[]>> = {
+  storm: [0xffc4dc, 0xffe4ef, 0xff9ec4],
+  sand: [0xe9bf84, 0xf6d9a8, 0xcf9a5c],
   petal: [0xffc4dc, 0xffe4ef, 0xff9ec4],
   leaf: [0xd9482b, 0xf0a52c, 0xffd76a],
   snow: [0xffffff],
@@ -72,12 +74,16 @@ const COLORS: Partial<Record<Falling, number[]>> = {
 };
 const COUNT = 420;
 const BOX = 46;
+const STREAKS = 70;
 
 /** Cánh hoa, lá, tuyết, mưa: một khối hạt đi theo camera, ra khỏi khối thì vòng lại phía kia. */
 export class Air {
   private readonly look: Theme;
   private readonly points: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private readonly rain: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  /** Vệt gió: xanh là xuôi chiều xe, đỏ là ngược chiều. */
+  private readonly gusts: THREE.InstancedMesh<THREE.BoxGeometry, THREE.MeshBasicMaterial>;
+  private readonly from = Float32Array.from({ length: STREAKS * 3 }, () => Math.random() * BOX);
   private readonly at = Float32Array.from({ length: COUNT * 3 }, () => Math.random() * BOX);
   private kind: Falling = 'none';
   private time = 0;
@@ -98,12 +104,44 @@ export class Air {
     const r = new THREE.BufferGeometry();
     r.setAttribute('position', new THREE.BufferAttribute(new Float32Array(COUNT * 6), 3));
     this.rain = new THREE.LineSegments(r, new THREE.LineBasicMaterial({ color: 0xd4e8f7, transparent: true, opacity: 0.5 }));
+    this.gusts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 0.06, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.75, depthWrite: false }), STREAKS);
+    this.gusts.visible = this.gusts.frustumCulled = false;
+    root.add(this.gusts);
     this.points.frustumCulled = this.rain.frustumCulled = false;
     this.points.visible = this.rain.visible = false;
     root.add(this.points, this.rain);
   }
 
+  private blow(dt: number, camera: THREE.Camera, wind: [number, number]): void {
+    const power = Math.hypot(...wind);
+    this.gusts.visible = power > 0.2;
+    if (!this.gusts.visible) return;
+    const [x, z] = [wind[0] / power, wind[1] / power];
+    const look = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    const along = look.x * x + look.z * z;
+    this.gusts.material.color.set(along > 0.35 ? 0x3dff9a : along < -0.35 ? 0xff5a3d : 0xffffff);
+    const p = camera.position;
+    const m = new THREE.Matrix4();
+    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(x, z));
+    const at = new THREE.Vector3();
+    const size = new THREE.Vector3(1, 1, 1);
+    const wrap = (v: number, c: number): number => ((((v - c + BOX / 2) % BOX) + BOX) % BOX) + c - BOX / 2;
+    const f = this.from;
+    for (let i = 0; i < STREAKS; i++) {
+      const v = (26 + (i % 7) * 3) * Math.min(1.4, power);
+      f[i * 3]! += x * v * dt;
+      f[i * 3 + 2]! += z * v * dt;
+      at.set(wrap(f[i * 3]!, p.x), p.y - 2.6 + (f[i * 3 + 1]! / BOX) * 9, wrap(f[i * 3 + 2]!, p.z));
+      size.z = 2 + (i % 5) * 0.6;
+      // Sát ống kính thì bỏ, kẻo che hết màn hình.
+      size.x = size.y = at.distanceToSquared(p) < 30 ? 0.001 : 1;
+      this.gusts.setMatrixAt(i, m.compose(at, turn, size));
+    }
+    this.gusts.instanceMatrix.needsUpdate = true;
+  }
+
   update(dt: number, camera: THREE.Camera, phase: number, wind: [number, number]): void {
+    this.blow(dt, camera, wind);
     const kind = this.look.air[Math.min(phase, this.look.air.length - 1)]!;
     if (kind !== this.kind) {
       this.kind = kind;
@@ -115,22 +153,23 @@ export class Air {
         const c = new THREE.Color();
         for (let i = 0; i < COUNT; i++) c.set(list[i % list.length]!).toArray(col.array, i * 3);
         col.needsUpdate = true;
-        this.points.material.size = { petal: 0.24, leaf: 0.34, snow: 0.2, spark: 0.13, mist: 0.12, rain: 0, none: 0 }[kind];
+        this.points.material.size = { storm: 0.62, sand: 0.42, petal: 0.24, leaf: 0.34, snow: 0.2, spark: 0.13, mist: 0.12, rain: 0, none: 0 }[kind];
       }
     }
     if (kind === 'none') return;
     this.time += dt;
-    const fall = { petal: 1.4, leaf: 1.8, snow: 2.6, rain: 34, spark: -0.5, mist: -0.4, none: 0 }[kind];
+    const fall = { storm: 2.2, sand: 0.5, petal: 1.4, leaf: 1.8, snow: 2.6, rain: 34, spark: -0.5, mist: -0.4, none: 0 }[kind];
     const p = camera.position;
     const wrap = (v: number, c: number): number => ((((v - c + BOX / 2) % BOX) + BOX) % BOX) + c - BOX / 2;
     const line = kind === 'rain';
     const attr = (line ? this.rain : this.points).geometry.getAttribute('position') as THREE.BufferAttribute;
     const out = attr.array;
     // Gió trong game mạnh thì lá bay nhanh thấy rõ hướng.
-    const gust = kind === 'leaf' ? 4 : 1;
+    const gust = kind === 'leaf' ? 4 : kind === 'sand' ? 11 : 1;
+    const drift = kind === 'storm' ? 5 : 0.5;
     for (let i = 0; i < COUNT; i++) {
       const sway = line ? 0 : Math.sin(this.time * 1.3 + i) * 0.9;
-      this.at[i * 3]! += (sway + 0.5 + wind[0] * gust) * dt;
+      this.at[i * 3]! += (sway + drift + wind[0] * gust) * dt;
       this.at[i * 3 + 1]! -= (fall + (i % 5) * fall * 0.08) * dt;
       this.at[i * 3 + 2]! += (sway * 0.6 + wind[1] * gust) * dt;
       const x = wrap(this.at[i * 3]!, p.x);

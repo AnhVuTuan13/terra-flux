@@ -1,6 +1,6 @@
 import { angle, BALL, BEE, BOLT, BOOST, DRIFT, foeAhead, GAS, HOOK, hookTarget, ITEM, QUAKE, SHIELD, speedOf, TRAP, TUNE, TURBO, WALL, type World } from './sim.ts';
 import { spotAt, weatherAt } from './hazards.ts';
-import { trackOf } from './track.ts';
+import { HALF_WIDTH, trackOf } from './track.ts';
 
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
 /** Số giả ngẫu nhiên 0..1 đổi theo từng quãng thời gian. */
@@ -52,7 +52,9 @@ export function think(w: World, slot: number, skill: number, ease = false): void
     // Vùng tốt thì ghé, vũng nước thì tránh.
     const gap = T.along(z.s, c.s);
     if (gap < -z.len || gap > 38 || !on(z.when) || (z.kind !== 'swirl' && dice(slot, z.s) > 0.35 + skill * 0.6)) continue;
-    if (z.kind === 'mud' || z.kind === 'swirl') lane = Math.abs(lane - z.d) < z.wide + 1 ? z.d - Math.sign(z.d || 1) * (z.wide + 2) : lane;
+    // Lá phủ kín đường và đường ma ám thì đi giữa cho chắc.
+    if (z.kind === 'slick' || z.kind === 'haunt') lane = clamp(lane, -3, 3);
+    else if (z.kind === 'mud' || z.kind === 'swirl' || z.kind === 'pool' || z.way) lane = Math.abs(lane - z.d) < z.wide + 1 ? z.d - Math.sign(z.d || 1) * (z.wide + 2) : lane;
     else if (z.kind !== 'ice') lane = z.d;
   }
   {
@@ -73,7 +75,7 @@ export function think(w: World, slot: number, skill: number, ease = false): void
   let climb = false;
   // Chướng ngại chạy theo đồng hồ, nên đoán được nó ở đâu khi mình tới nơi.
   T.hazards.forEach((h, i) => {
-    if (h.hit === 'push') return;
+    if (h.hit === 'push' || h.swing) return;
     if (h.hit === 'lift') {
       // Luồng khí: tới nơi mà nó đang thổi thì lao vào giữa.
       const far = T.along(h.s, c.s);
@@ -84,7 +86,7 @@ export function think(w: World, slot: number, skill: number, ease = false): void
       }
       return;
     }
-    if (dice(slot, i + (beat >> 1) * 7) > 0.5 + skill * 0.45) return;
+    if (dice(slot, i + (beat >> 1) * 7) > (h.kind === 'stand' ? 0.9 + skill * 0.1 : 0.5 + skill * 0.45)) return;
     let when = Math.max(0, T.along(h.s, c.s)) / Math.max(12, v);
     // Vật lăn ngược chiều thì gặp nhau sớm hơn.
     if (h.kind === 'roll') {
@@ -94,11 +96,17 @@ export function think(w: World, slot: number, skill: number, ease = false): void
     }
     if (when <= 0 || when > 1.7) return;
     const q = spotAt(T, h, i, w.tick + Math.round(when * 60));
-    if (!q || Math.abs(q.d - lane) > q.r + 1.8) return;
-    lane = q.d > 0 ? q.d - q.r - 2.4 : q.d + q.r + 2.4;
+    if (!q || !q.hot && h.hit === 'fall') return;
+    const mid = q.d - (q.side * (h.trail ?? 0)) / 2;
+    const r = q.r + (h.trail ?? 0) / 2;
+    if (Math.abs(mid - lane) > r + 1.8) return;
+    lane = mid > 0 ? mid - r - 2.4 : mid + r + 2.4;
   });
+  // Xương rồng thì ai cũng nhìn thấy; làn đã chọn mà vướng thì lách.
   const open = T.isOpen(T.wrap(c.s)) || T.isOpen(T.wrap(c.s + 22));
   if (open) lane = clamp(lane, -3, 3);
+  const tight = Math.min(T.half(c.s), T.half(c.s + 14), T.half(c.s + 26));
+  if (tight < HALF_WIDTH) lane = clamp(lane, 3 - tight, tight - 3);
   const toGap = T.gapAhead(c.s);
   // Thiếu Flux để bay hết vực thì nhắm đảo trôi.
   if (c.flux < 25) T.def.isles?.forEach((_, i) => {
@@ -107,7 +115,11 @@ export function think(w: World, slot: number, skill: number, ease = false): void
   });
   const cut = c.cut > 0 ? T.cuts[c.cut - 1]! : null;
   const t1 = cut ? (c.s - cut.from) / (cut.to - cut.from) + look / cut.len : 0;
-  const p = cut && t1 < 1 ? cut.at(t1) : T.pointAt(cut ? cut.to + (t1 - 1) * cut.len : c.s + look, clamp(lane, -5.5, 5.5));
+  // Nhánh rẽ: ai muốn thì bám mép ngay miệng nhánh; đang dẫn sẵn đà thì cứ đi thẳng.
+  const fork = c.cut ? undefined : T.cuts.find((q, i) => q.side && T.along(c.s, q.from) > -26 && T.along(c.s, q.from) < 22 && dice(slot, i + Math.floor(c.prog / T.length) * 5) < 0.55);
+  if (fork && !c.hook) lane = fork.side * 5;
+  const into = fork && T.along(c.s, fork.from) > -look ? fork.at((T.along(c.s, fork.from) + look) / fork.len) : null;
+  const p = into ? into : cut && t1 < 1 ? cut.at(t1) : T.pointAt(cut ? cut.to + (t1 - 1) * cut.len : c.s + look, clamp(lane, -5.5, 5.5));
   const want = clamp(angle(Math.atan2(p.x - c.x, p.z - c.z) - c.yaw) * 3.4, -2.4, 2.4);
   const side = -Math.sign(want);
   let btn = 0;
@@ -135,7 +147,8 @@ export function think(w: World, slot: number, skill: number, ease = false): void
   const near = toGap < 34;
   if (near ? c.flux > 8 : !ease && !ahead.k && !bend && (c.boosting ? c.flux > 20 : c.flux > 62)) btn |= BOOST;
   // Trên mây không có rào: chạy vừa phải.
-  if (cut) btn = v < 31 ? btn & ~BOOST : 0;
+  if (cut && !cut.side) btn = v < 31 ? btn & ~BOOST : 0;
+  else if (cut || fork) btn = v < 26 ? btn & ~BOOST : 0;
   if (climb && c.flux > 8 && v < 36) btn |= BOOST;
   // Tay lái khá thì nhả ra rồi bấm lại đúng vạch để nhảy chuẩn.
   if (T.def.leap && toGap < 15 && dice(slot, beat >> 2) < skill * 0.8) {

@@ -10,7 +10,7 @@ export interface Mood {
   sun: [number, number];
   amb: number;
 }
-export type Falling = 'petal' | 'leaf' | 'snow' | 'rain' | 'spark' | 'mist' | 'none';
+export type Falling = 'storm' | 'sand' | 'petal' | 'leaf' | 'snow' | 'rain' | 'spark' | 'mist' | 'none';
 export interface Theme {
   moods: Mood[];
   /** Thứ bay trong không khí ở từng pha. */
@@ -54,8 +54,11 @@ const base = {
 export const THEMES: Record<MapId, Theme> = {
   xuan: {
     ...base,
-    moods: [{ ...day, top: 0x6cc0f2, low: 0xffe3ee, fog: [0xfbe0ea, 130, 430] }],
-    air: ['petal'],
+    moods: [
+      { ...day, top: 0x6cc0f2, low: 0xffe3ee, fog: [0xfbe0ea, 130, 430] },
+      { ...day, top: 0x9cc6ea, low: 0xffd3e4, fog: [0xffd6e6, 34, 190], amb: 0.58 },
+    ],
+    air: ['petal', 'storm'],
     grass: 0x93d957,
     deep: 0x62bd55,
     rail: [0xff8fb8, 0xffffff, 0x7fd36a, 0xffffff],
@@ -152,6 +155,64 @@ export const THEMES: Record<MapId, Theme> = {
     plants: [],
     dense: 0,
     card: ['#7fc4ff', '#2a2560'],
+  },
+  rung: {
+    ...base,
+    moods: [{ ...day, top: 0x4fb7c9, low: 0xd9f2c4, fog: [0xb5dcb0, 60, 300], sun: [0xfff2c4, 2.6], amb: 0.52 }],
+    air: ['spark'],
+    relief: 26,
+    grass: 0x4fae45,
+    deep: 0x2f8a48,
+    edge: 0xa9824f,
+    rock: 0x7d6a4c,
+    road: [0x8a6f52, 0x82684c],
+    curb: [0xd9c08a, 0x4f8a3f],
+    rail: [0x8a6844, 0x6fbf4a, 0x8a6844, 0xffd23f],
+    plants: [['jungle', 5], ['banana', 2.4], ['fern', 4], ['shroom', 1], ['rock', 0.5]],
+    dense: 1900,
+    peaks: [0x4f8f5a, 0x8fd07a],
+    card: ['#2f9a55', '#a9d94f'],
+  },
+  cat: {
+    ...base,
+    moods: [
+      { top: 0x3f9fe0, low: 0xffe9bd, fog: [0xf9e0ae, 130, 430], sun: [0xffe6b0, 3.1], amb: 0.5 },
+      { top: 0xc98d4c, low: 0xe5b574, fog: [0xdca866, 12, 92], sun: [0xffcf94, 1.7], amb: 0.55 },
+    ],
+    air: ['none', 'sand'],
+    relief: 24,
+    grass: 0xf0c97c,
+    deep: 0xe0ac5c,
+    edge: 0xf7dda0,
+    rock: 0xcf8a50,
+    water: 0x35c3d8,
+    road: [0xc99f66, 0xc2975e],
+    curb: [0xfff1d0, 0xe0703a],
+    rail: [0xe0703a, 0xfff1d0, 0x2fa8a0, 0xfff1d0],
+    plants: [['cactus', 4], ['barrel', 2], ['mesa', 1.2], ['bones', 0.5], ['rock', 1.2], ['palm', 0.4]],
+    dense: 900,
+    peaks: [0xd08a52, 0xe9b277],
+    card: ['#f6c768', '#d9743a'],
+  },
+  pho: {
+    ...base,
+    moods: [
+      { top: 0x141a4a, low: 0x7a4fb0, fog: [0x4a3f86, 90, 380], sun: [0xc7d2ff, 2.1], amb: 0.62 },
+      { top: 0x101f4c, low: 0x3f7fc0, fog: [0x33588f, 90, 380], sun: [0xc7e6ff, 2.1], amb: 0.62 },
+    ],
+    air: ['spark', 'spark'],
+    relief: 6,
+    grass: 0x3a4478,
+    deep: 0x2f3868,
+    edge: 0x8f9bd0,
+    rock: 0x4a5590,
+    road: [0x3c4366, 0x383f61],
+    curb: [0x57e6ff, 0xff5fc8],
+    rail: [0xe6ecff, 0x57e6ff, 0xe6ecff, 0xff5fc8],
+    plants: [['tower', 2.2], ['spire', 1.4], ['holo', 3], ['lamp', 2]],
+    dense: 620,
+    cloud: 0x7f78b8,
+    card: ['#3a2f8a', '#38d6f0'],
   },
   tet: {
     ...base,

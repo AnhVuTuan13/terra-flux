@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { weatherAt, windAt } from '../../shared/hazards.ts';
-import { MAP_IDS, type MapId, type MapPick } from '../../shared/maps.ts';
+import { MAP_GROUPS, MAP_IDS, type MapId, type MapPick } from '../../shared/maps.ts';
 import { DRIVER_IDS, MODES, teamScores, type DriverId, type Mode, type RoomRow } from '../../shared/net.ts';
 import { BEE, BRAKE, DRIFT, DT, GAS, hookTarget, LAPS, order, retired, speedOf, WALL, type World } from '../../shared/sim.ts';
 import type { Track } from '../../shared/track.ts';
@@ -128,16 +128,24 @@ if (place !== 'any' && !MAP_IDS.includes(place)) place = 'xuan';
 const mapBox = $<HTMLDialogElement>('maps');
 /** Bảng chọn bản đồ dùng chung cho trang đầu, lúc tạo phòng và trong phòng chờ. */
 function chooseMap(now: MapPick, done: (m: MapPick) => void): void {
+  const card = (id: MapPick): HTMLButtonElement => {
+    const b = mapCard(id);
+    b.setAttribute('aria-pressed', String(id === now));
+    b.onclick = () => {
+      mapBox.close();
+      done(id);
+    };
+    return b;
+  };
   $('mapgrid').replaceChildren(
-    ...([...MAP_IDS, 'any'] as MapPick[]).map((id) => {
-      const b = mapCard(id);
-      b.setAttribute('aria-pressed', String(id === now));
-      b.onclick = () => {
-        mapBox.close();
-        done(id);
-      };
-      return b;
+    ...MAP_GROUPS.flatMap((g) => {
+      const h = document.createElement('h3');
+      const s = document.createElement('small');
+      s.textContent = g.note;
+      h.append(g.name, s);
+      return [h, ...g.maps.map(card)];
     }),
+    card('any'),
   );
   mapBox.showModal();
 }
