@@ -23,15 +23,12 @@ const css = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
 
 // ---------- Cảnh ----------
 const renderer = new THREE.WebGLRenderer({ canvas: $<HTMLCanvasElement>('c'), antialias: true, powerPreference: 'high-performance' });
-let ratio = Math.min(devicePixelRatio, 1.5);
-renderer.setPixelRatio(ratio);
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 0.95;
 const scene = new THREE.Scene();
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const sun = new THREE.DirectionalLight();
-sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 1, far: 130 });
 sun.shadow.normalBias = 0.05;
@@ -60,7 +57,16 @@ function resize(): void {
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
-resize();
+/** Đồ họa thấp cho máy không có card rời: bỏ bóng đổ, vẽ ít điểm ảnh hơn. Luật đua không đổi. */
+let low = localStorage.getItem('tf-gfx') === '0';
+let ratio = 1;
+function setGraphics(): void {
+  ratio = low ? Math.min(devicePixelRatio, 1) * 0.75 : Math.min(devicePixelRatio, 1.5);
+  sun.castShadow = !low;
+  renderer.setPixelRatio(ratio);
+  resize();
+}
+setGraphics();
 
 // ---------- Màn hình chọn ----------
 /** Bốn bộ sưu tập, phối tự do với nhau. */
@@ -403,6 +409,7 @@ function switches(): void {
   for (const id of ['music', 'music2']) $(id).textContent = `Nhạc: ${LEVELS[sound.music.level]}`;
   for (const id of ['touch', 'touch2']) $(id).textContent = `Phím ảo: ${$('pad').hidden ? 'tắt' : 'bật'}`;
   for (const id of ['net1', 'net2']) $(id).textContent = `Ping và khung hình: ${$('net').hidden ? 'tắt' : 'bật'}`;
+  for (const id of ['gfx', 'gfx2']) $(id).textContent = `Đồ họa: ${low ? 'thấp' : 'cao'}`;
   document.body.classList.toggle('touching', !$('pad').hidden);
 }
 $('pad').hidden = (localStorage.getItem('tf-touch') ?? (matchMedia('(pointer: coarse)').matches ? '1' : '0')) !== '1';
@@ -422,6 +429,13 @@ $('net').hidden = localStorage.getItem('tf-net') === '0';
 $('net1').onclick = $('net2').onclick = () => {
   $('net').hidden = !$('net').hidden;
   localStorage.setItem('tf-net', $('net').hidden ? '0' : '1');
+  switches();
+};
+$('gfx').onclick = $('gfx2').onclick = () => {
+  low = !low;
+  localStorage.setItem('tf-gfx', low ? '0' : '1');
+  setGraphics();
+  slow = 0;
   switches();
 };
 $('touch').onclick = $('touch2').onclick = () => {
@@ -868,8 +882,9 @@ renderer.setAnimationLoop((now) => {
   renderer.render(scene, camera);
   // Máy yếu: khung hình chậm kéo dài thì giảm độ nét, tối đa hai nấc.
   slow = dt > 1 / 42 ? slow + 1 : Math.max(0, slow - 2);
-  if (slow > 120 && ratio > 0.75) {
-    ratio = Math.max(0.75, ratio * 0.75);
+  const least = low ? 0.5 : 0.75;
+  if (slow > 120 && ratio > least) {
+    ratio = Math.max(least, ratio * 0.75);
     renderer.setPixelRatio(ratio);
     resize();
     slow = 0;

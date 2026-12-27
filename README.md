@@ -44,6 +44,8 @@ npm run cf:deploy
 
 Xe luôn tự chạy tới. Tay trái lái, tăng tốc, drift và phanh; tay phải dùng đồ và móc; các phím hiện sẵn ở hai bên màn hình khi đua. Phím ảo bật tắt trong cài đặt.
 
+Máy không có card rời thì chọn **Đồ họa: thấp** ở trang đầu hoặc trong cài đặt khi đua: bỏ bóng đổ, giảm độ nét. Mức nào cũng tự giảm nét thêm khi khung hình chậm kéo dài.
+
 ## Đồ trong hộp quà
 
 | Món | Tác dụng | Cách tránh |
