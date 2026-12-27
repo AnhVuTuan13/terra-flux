@@ -2,11 +2,12 @@ import { BOOST, BRAKE, DRIFT, GAS, HOOK, ITEM } from '../../shared/sim.ts';
 
 /**
  * Xe luôn tự chạy tới. Tay trái lái, tăng tốc, drift, phanh: A D, W, Shift hoặc Cách, S.
- * Tay phải chỉ còn hai phím phụ: K dùng đồ, L móc. Mũi tên thay được cho W A S D.
+ * Tay phải chỉ còn hai phím phụ: K dùng đồ, L móc. Mũi tên thay được cho W A S D,
+ * chuột trái thay được cho K, chuột phải cho L.
  */
 const KEYS: Record<string, number> = {
   KeyW: BOOST, ArrowUp: BOOST, ShiftLeft: DRIFT, ShiftRight: DRIFT, Space: DRIFT,
-  KeyS: BRAKE, ArrowDown: BRAKE, KeyK: ITEM, KeyL: HOOK,
+  KeyS: BRAKE, ArrowDown: BRAKE, KeyK: ITEM, KeyL: HOOK, Mouse0: ITEM, Mouse2: HOOK,
 };
 const LEFT = ['ArrowLeft', 'KeyA'];
 const RIGHT = ['ArrowRight', 'KeyD'];
@@ -21,6 +22,7 @@ export class Input {
   private touchSteer = 0;
   private readonly pad: HTMLElement;
   private padStart = false;
+  private byMouse = false;
 
   constructor(pad: HTMLElement) {
     this.pad = pad;
@@ -39,7 +41,26 @@ export class Input {
       this.down.clear();
       this.tapped = 0;
     });
+    this.mouse();
     this.touch();
+  }
+
+  /** Dùng mousedown chứ không dùng pointerdown: đang giữ một nút mà bấm nút kia thì pointerdown không báo. */
+  private mouse(): void {
+    const racing = (): boolean => document.body.dataset.screen === 'race';
+    // Chạm ngón tay lên màn hình cũng sinh ra mousedown giả, phải bỏ qua.
+    addEventListener('pointerdown', (e) => (this.byMouse = e.pointerType === 'mouse'), true);
+    addEventListener('mousedown', (e) => {
+      // Chỉ nhận khi bấm lên cảnh đua, không nhận khi bấm nút hay bảng.
+      if (!this.byMouse || !racing() || !(e.target instanceof HTMLCanvasElement)) return;
+      const code = `Mouse${e.button}`;
+      if (!(code in KEYS)) return;
+      this.down.add(code);
+      this.tapped |= KEYS[code]!;
+      e.preventDefault();
+    });
+    addEventListener('mouseup', (e) => this.down.delete(`Mouse${e.button}`));
+    addEventListener('contextmenu', (e) => racing() && e.preventDefault());
   }
 
   private touch(): void {

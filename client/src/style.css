@@ -128,6 +128,8 @@ summary { cursor: pointer; }
 .keyset > div.on { border-color: var(--sun) !important; background: #b06a00 !important; }
 #k-item.ready { background: #e9fbff; color: var(--ink); text-shadow: none; }
 .keyset b { position: absolute; left: -9px; top: -11px; min-width: 28px; height: 26px; padding: 0 7px; border-radius: 9px; background: #fff; color: var(--ink); font-size: 15px; line-height: 26px; text-align: center; text-shadow: none; }
+.keyset b .mouse { display: inline-block; width: 13px; height: 18px; margin-left: 6px; vertical-align: -4px; }
+@media (pointer: coarse) { .keyset b .mouse { display: none; } }
 .keyset span { height: 36px; display: grid; place-items: center; }
 .keyset svg { width: 36px; height: 36px; display: block; }
 .keyset small { font-size: 12px; font-weight: 700; white-space: nowrap; }

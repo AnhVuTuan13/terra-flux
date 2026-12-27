@@ -6,8 +6,8 @@ import { order, retired, type World } from '../../shared/sim.ts';
 export const SONGS = ['race', 'playful', 'snazzy', 'otoon', 'arcade', 'winner', 'level', 'vodevil', 'comedy'] as const;
 export type SongId = (typeof SONGS)[number];
 
-/** Bù độ to để các bài nghe ngang nhau. */
-const GAIN: Partial<Record<SongId, number>> = {};
+/** Bù độ to để các bài nghe ngang nhau: đo từng tệp theo BS.1770 rồi đưa hết về -15 LUFS. */
+const GAIN: Record<SongId, number> = { race: 0.37, playful: 0.65, snazzy: 0.75, otoon: 0.98, arcade: 0.84, winner: 0.69, level: 0.98, vodevil: 0.65, comedy: 0.84 };
 
 const MAP_SONG: Record<MapId, SongId> = {
   xuan: 'playful',
@@ -159,7 +159,7 @@ export class Music {
       d.el.src = url;
       d.el.loop = true;
       if (!document.hidden) d.el.play().catch(() => {});
-      this.slide(d.gain.gain, GAIN[id] ?? 1, fade);
+      this.slide(d.gain.gain, GAIN[id], fade);
     });
   }
 
