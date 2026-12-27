@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import type { RoomInfo } from '../../shared/net.ts';
+import type { Mode, RoomInfo } from '../../shared/net.ts';
 import { angle, BALL, BEE, BOLT, hookTarget, LIFE, QUAKE, SHIELD, speedOf, TRAP, TUNE, TURBO, WALL, WALL_HALF, type Thing, type World } from '../../shared/sim.ts';
 import type { Track } from '../../shared/track.ts';
 import type { Sound } from './audio.ts';
 import { merge, tint } from './bake.ts';
 import { DRIVERS } from './drivers.ts';
-import { Fx } from './fx.ts';
+import { Confetti, Fx } from './fx.ts';
+import { isSad, outcome } from './music.ts';
 import { ITEMS } from './items.ts';
 import { Kart } from './kart.ts';
 import type { Pose } from './link.ts';
@@ -136,11 +137,16 @@ export class RaceView {
   private fov = 62;
   private fresh = true;
   private key = '';
+  private mode: Mode = 'solo';
+  /** 0: camera sau xe; 1: đã vòng ra trước mặt để xem ăn mừng. */
+  private front = 0;
+  private readonly papers: Confetti;
 
   constructor(scene: THREE.Scene, sound: Sound) {
     this.scene = scene;
     this.sound = sound;
     this.fx = new Fx(scene);
+    this.papers = new Confetti(scene);
     this.aim = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.1, 10, 36), new THREE.MeshBasicMaterial({ color: 0x4dfcd6, depthTest: false, transparent: true }));
     this.aim.renderOrder = 5;
     this.aim.visible = false;
@@ -176,6 +182,8 @@ export class RaceView {
   setup(room: RoomInfo, world: World): void {
     const key = JSON.stringify([room.mode, room.you, room.seats.map((s) => [s.name, s.driver, s.kart, s.gear, s.kit])]);
     this.fresh = true;
+    this.mode = room.mode;
+    this.front = 0;
     this.fx.clear();
     for (const q of this.blocks.values()) this.scene.remove(q.g);
     this.blocks.clear();
@@ -216,6 +224,7 @@ export class RaceView {
     for (const q of this.blocks.values()) q.g.visible = on;
     this.boxes.visible = on;
     if (!on) this.nature.rest();
+    if (!on) this.papers.update(0, null);
     if (!on) for (const q of this.rings) q.mesh.visible = false;
     if (!on) this.aim.visible = false;
   }
@@ -280,7 +289,10 @@ export class RaceView {
       root.scale.setScalar(r.size);
       this.items(w, r, i, me, p, near);
       const push = c.boosting > 0 || c.mini > 0;
-      r.kart.update(dt, { steer: c.st, speed, drift: c.drift, boost: push, bump: Math.max(r.hit, c.spin ? 1 : 0), cheer: c.done > 0 });
+      const end = c.done ? outcome(w, this.mode, i) : null;
+      const sad = !!end && isSad(end);
+      r.kart.update(dt, { steer: c.st, speed, drift: c.drift, boost: push, bump: Math.max(r.hit, c.spin ? 1 : 0), cheer: !!end && !sad, sad, cup: end === 'win' });
+      if (i === me) this.papers.update(dt, end === 'win' ? root.position : null);
       r.hit = 0;
 
       const fx = Math.sin(p.yaw);
@@ -314,6 +326,9 @@ export class RaceView {
     this.pulse(dt);
     this.target(w, me, poses, dt);
     this.fx.update(dt);
+    // Về đích rồi thì hộp quà chỉ còn chắn camera.
+    this.boxes.visible = !w.cars[me]!.done;
+    this.front = w.cars[me]!.done ? Math.min(1, this.front + dt / 1.5) : 0;
     this.camera(w, poses[me]!, me, dt, camera);
     const p = poses[me]!;
     sun.position.set(p.x + 22, p.y + 42, p.z + 16);
@@ -540,6 +555,19 @@ export class RaceView {
     const fz = Math.cos(this.camYaw);
     camera.position.set(p.x - fx * 6.6 + Math.sin(q * 61) * j, this.camY + 3.5 + Math.sin(q * 73 + 1) * j, p.z - fz * 6.6 + Math.sin(q * 67 + 2) * j);
     camera.lookAt(p.x + fx * 4, this.camY + 1.25, p.z + fz * 4);
+    if (!this.front) return;
+    // Về đích: vòng ra trước mặt nhân vật, chừa chỗ cho bảng kết quả (bên trái, màn dọc thì bên dưới).
+    const e = this.front * this.front * (3 - 2 * this.front);
+    const tall = camera.aspect < 1;
+    const yaw = this.camYaw - 2.75 * e;
+    const [sx, sz] = [Math.sin(yaw), Math.cos(yaw)];
+    const far = 6.6 + ((tall ? 9 : 5.8) - 6.6) * e;
+    const side = tall ? 0 : 1.9 * e;
+    // Bên trái của hướng nhìn là (cos, -sin).
+    const [ox, oz] = [p.x + sz * side, p.z - sx * side];
+    const ahead = 4 * (1 - e);
+    camera.position.set(ox - sx * far, this.camY + 3.5 - 1.4 * e, oz - sz * far);
+    camera.lookAt(ox + sx * ahead, this.camY + 1.25 - (tall ? 2.2 : 0) * e, oz + sz * ahead);
   }
 
   /** Thứ nguy hiểm gần nhất trên đường mình chạy: gờ chắn hay vũng nhớt phía trước. */

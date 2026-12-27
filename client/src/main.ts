@@ -15,6 +15,7 @@ import { Kart } from './kart.ts';
 import { Link } from './link.ts';
 import { mapCard, mapName } from './mapcard.ts';
 import { colorOf, RaceView, TEAM_COLORS } from './race.ts';
+import { END_SONG, isSad, LEVELS, outcome, raceSong } from './music.ts';
 import { Scenery } from './scenery.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -162,6 +163,9 @@ function go(to: Screen): void {
     view.show(false);
     pauseBox.close();
     sound.drive(0, false, false, false, false);
+    sound.music.duck(false);
+    sound.music.heat(false);
+    sound.music.play('playful');
   }
   if (to === 'menu') {
     if (place !== 'any') travel(place);
@@ -359,7 +363,8 @@ link.onClose = () => {
 };
 
 function switches(): void {
-  for (const id of ['sound', 'sound2']) $(id).textContent = `Âm thanh: ${sound.on ? 'bật' : 'tắt'}`;
+  for (const id of ['sound', 'sound2']) $(id).textContent = `Tiếng động: ${sound.on ? 'bật' : 'tắt'}`;
+  for (const id of ['music', 'music2']) $(id).textContent = `Nhạc: ${LEVELS[sound.music.level]}`;
   for (const id of ['touch', 'touch2']) $(id).textContent = `Phím ảo: ${$('pad').hidden ? 'tắt' : 'bật'}`;
   for (const id of ['net1', 'net2']) $(id).textContent = `Ping và khung hình: ${$('net').hidden ? 'tắt' : 'bật'}`;
   document.body.classList.toggle('touching', !$('pad').hidden);
@@ -370,6 +375,13 @@ $('sound').onclick = $('sound2').onclick = () => {
   sound.toggle();
   switches();
 };
+$('music').onclick = $('music2').onclick = () => {
+  sound.wake();
+  sound.music.cycle();
+  switches();
+};
+// Trình duyệt chỉ cho phát nhạc sau cú bấm đầu tiên.
+for (const e of ['pointerup', 'keydown'] as const) addEventListener(e, () => sound.wake(), { once: true });
 $('net').hidden = localStorage.getItem('tf-net') === '0';
 $('net1').onclick = $('net2').onclick = () => {
   $('net').hidden = !$('net').hidden;
@@ -535,6 +547,7 @@ let lastCount = 9;
 let lastLap = 0;
 let lastLeap = 0;
 let ended = false;
+let started = false;
 const time = (ticks: number): string => {
   const s = ticks / 60;
   return `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}`;
@@ -553,6 +566,7 @@ function hud(w: World, me: number): void {
   if (lap > lastLap && lastLap) {
     sound.lap();
     say(lap === LAPS ? 'Vòng cuối!' : `Vòng ${lap}`);
+    if (lap === LAPS && sound.music.level) void sound.music.load(END_SONG[outcome(w, link.room!.mode, me)]);
   }
   lastLap = lap;
   $('speed').children[0]!.textContent = String(Math.round(Math.abs(speedOf(c)) * 3.6));
@@ -662,9 +676,13 @@ let endKey = '';
 function results(w: World, me: number): void {
   const c = w.cars[me]!;
   if (!c.done) return;
+  const how = outcome(w, link.room!.mode, me);
   if (!ended) {
     ended = true;
-    sound.finish();
+    sound.finish(isSad(how));
+    sound.music.heat(false);
+    // Nhạc đua nhỏ dần, nhường tiếng về đích, rồi mới tới nhạc kết quả.
+    sound.music.play(END_SONG[how], 0.7, 1.2);
     pauseBox.close();
     say('Về đích!', false, 1800);
   }
@@ -675,13 +693,15 @@ function results(w: World, me: number): void {
   if (key === endKey) return;
   endKey = key;
   $('end').hidden = false;
+  $('end').dataset.how = how;
+  sound.music.play(END_SONG[how], 0.7);
   const teams = w.cars.map((q) => q.team);
   const solo = room.mode === 'solo';
   const sums = solo ? [] : teamScores(o, teams);
   const place = o.indexOf(me) + 1;
   const all = w.cars.every((q) => q.done || retired(q));
   const alone = w.cars.length < 2;
-  $('etitle').textContent = alone ? `Về đích sau ${time(c.done - w.go)}` : solo ? (place === 1 ? 'Bạn thắng!' : `Bạn về thứ ${place}`) : all ? (sums[0]!.team === c.team ? 'Đội bạn thắng!' : 'Đội bạn thua') : `Bạn về thứ ${place}`;
+  $('etitle').textContent = alone ? `Về đích sau ${time(c.done - w.go)}` : solo ? (how === 'win' ? 'Bạn thắng!' : how === 'lose' ? 'Bạn thua rồi!' : `Bạn về thứ ${place}`) : all ? (sums[0]!.team === c.team ? 'Đội bạn thắng!' : 'Đội bạn thua rồi!') : `Bạn về thứ ${place}`;
   $('eteams').replaceChildren(
     ...sums.map((s) => {
       const d = document.createElement('div');
@@ -721,7 +741,7 @@ renderer.setAnimationLoop((now) => {
     if (begin) {
       begin = false;
       travel(link.room.map);
-      ended = false;
+      ended = started = false;
       endKey = '';
       lastCount = 9;
       lastLap = 0;
@@ -729,6 +749,9 @@ renderer.setAnimationLoop((now) => {
       flash.until = 0;
       go('race');
       view.setup(link.room, w);
+      sound.music.play('playful');
+      sound.music.duck(true);
+      if (sound.music.level) void sound.music.load(raceSong(link.room.map, w.cars.length));
     }
     acc += dt;
     const i = pauseBox.open ? { btn: 0, steer: 0 } : input.read();
@@ -738,6 +761,12 @@ renderer.setAnimationLoop((now) => {
     view.update(live, acc / DT, link.drawn(acc / DT, dt), me, dt, camera, sun);
     const c = live.cars[me]!;
     sound.drive(speedOf(c), !!(c.btn & GAS), c.boosting > 0 || c.mini > 0, c.drift !== 0 && c.ground > 0, !c.dead);
+    if (!started && live.tick >= live.go) {
+      started = true;
+      sound.music.duck(false);
+      if (!c.done) sound.music.play(raceSong(link.room.map, live.cars.length), 0.3, 0, true);
+    }
+    if (!c.done) sound.music.heat(c.boosting > 0);
     hud(live, me);
     $('flash').style.opacity = String(view.flash * 0.55);
     results(live, me);

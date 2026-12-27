@@ -5,3 +5,5 @@ dist/
 .env.*
 .DS_Store
 Thumbs.db
+# Nhạc Pixabay: không được phát tán lại nguyên bài, xem README.
+client/public/music/*.mp3

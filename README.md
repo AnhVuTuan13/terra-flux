@@ -88,6 +88,26 @@ Mỗi bản đồ có hình đường, chướng ngại và lợi thế riêng. 
 
 Lợi thế có trần: hệ số nạp khi drift tối đa 2, Flux nạp tối đa 45 mỗi giây, tốc độ tối đa 48 m/s dù gộp bao nhiêu thứ. Các số này là `chargeMax`, `fluxRate`, `extraMax`, `maxTop` trong `TUNE`.
 
+## Nhạc
+
+Nhạc là tệp mp3 đặt ở `client/public/music/`, đúng tên trong bảng, rồi chạy `npm run build`. Thiếu tệp nào thì đoạn đó im lặng, game vẫn chạy.
+
+| Tệp | Bài, tác giả (Pixabay) | Phát khi |
+| --- | --- | --- |
+| `race.mp3` | [The Race Is On](https://pixabay.com/music/video-games-the-race-is-on-racing-soundtrack-videogame-instrumental-378331/), melodyayresgriffiths | Mùa hạ, Mùa thu, Biển hồ, Rừng nhiệt đới |
+| `playful.mp3` | [Playful Game Adventure](https://pixabay.com/music/upbeat-playful-game-adventure-430153/), 51604229 | Trang đầu, phòng chờ, đếm ngược, Mùa xuân, Mùa đông, Tết |
+| `snazzy.mp3` | [Snazzy Speeding](https://pixabay.com/music/upbeat-snazzy-speeding-252069/), AberrantRealities | Đồi núi, Bầu trời, Sa mạc |
+| `otoon.mp3` | [GameOtoon](https://pixabay.com/music/happy-childrens-tunes-gameotoon-481311/), SlimeyFox | Halloween |
+| `arcade.mp3` | [Music for Arcade Style Game](https://pixabay.com/music/video-games-music-for-arcade-style-game-146875/), lucadialessandro | Thành phố tương lai, hoặc đua một mình không có máy |
+| `winner.mp3` | [Instrumental winner](https://pixabay.com/music/cartoons-instrumental-winner-11040/), 24288995 | Về nhất, đội thắng |
+| `level.mp3` | [VICTORY _ LEVEL COMPLETE MUSIC 4](https://pixabay.com/music/happy-childrens-tunes-victory-level-complete-music-4-466090/), cartoon_music | Về nhì, ba; chạy một mình xong; đợi kết quả đội |
+| `vodevil.mp3` | [Vodevil](https://pixabay.com/music/comedy-vodevil-15550/), SergeQuadrado | Về cuối, đội thua |
+| `comedy.mp3` | [Funny Comedy Cartoon Background Music](https://pixabay.com/music/cartoons-funny-comedy-cartoon-background-music-340853/), ViacheslavStarostin | Từ hạng tư tới trước hạng cuối |
+
+Pixabay cho dùng miễn phí trong game nhưng cấm phát tán lại nguyên bài, nên các tệp mp3 không đưa vào git. Hai bài `vodevil` và `comedy` có đăng ký Content ID: video quay màn hình có nhạc này có thể bị YouTube nhận bản quyền.
+
+Lúc đếm ngược nhạc nhỏ lại; tăng tốc thì vẫn bài đó, chỉ to và sáng tiếng hơn; về đích thì nhạc đua nhỏ dần rồi mới tới nhạc kết quả. Chỉnh trong `client/src/music.ts`.
+
 ## Phòng
 
 - Danh sách phòng nằm bên phải trang đầu: tên, mã, bản đồ, số người, có mật khẩu hay không. Bấm vào để vào phòng.
@@ -98,6 +118,6 @@ Lợi thế có trần: hệ số nạp khi drift tối đa 2, Flux nạp tối 
 
 - `shared/`: luật đua, chạy giống nhau ở máy chủ và máy người chơi. Số chỉnh cảm giác lái nằm ở `TUNE` trong `sim.ts`, bản đồ khai báo trong `maps.ts`, chướng ngại và thời tiết tính từ số tick trong `hazards.ts` nên không phải gửi qua mạng.
 - `server/`: phòng chơi và nhịp 60 tick/giây.
-- `client/`: hình ảnh, âm thanh, điều khiển. Màu sắc, bầu trời, cây cối của từng bản đồ ở `themes.ts`. Mô hình và âm thanh đều tạo bằng mã, không có file ảnh hay nhạc.
+- `client/`: hình ảnh, âm thanh, điều khiển. Màu sắc, bầu trời, cây cối của từng bản đồ ở `themes.ts`. Mô hình và tiếng động đều tạo bằng mã; chỉ nhạc nền là tệp.
 
 `npm test` chạy kiểm thử, `npm run typecheck` kiểm kiểu. Thiết kế đã chốt ở [THIET-KE.md](THIET-KE.md).

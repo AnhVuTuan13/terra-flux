@@ -22,7 +22,8 @@ const ACTS: KartInput[] = [
   { steer: 1, speed: 25, drift: 1, boost: false },
   { steer: -1, speed: 40, drift: 0, boost: true },
   { steer: 0, speed: -4, drift: 0, boost: false, bump: 1 },
-  { steer: 0, speed: 10, drift: 0, boost: false, cheer: true },
+  { steer: 0, speed: 10, drift: 0, boost: false, cheer: true, cup: true },
+  { steer: 0, speed: 10, drift: 0, boost: false, sad: true },
 ];
 
 describe('xe và nhân vật', () => {

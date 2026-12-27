@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { DriverId, Look } from '../../shared/net.ts';
-import { bake } from './bake.ts';
+import { bake, merge, tint } from './bake.ts';
 import { buildFender, buildWheel, CARS, glass, lamp } from './cars.ts';
 import { buildBeast, DRIVERS, type Beast } from './drivers.ts';
 import { clothes, dressBeast, dressCar, KITS, type Clothes } from './gear.ts';
@@ -22,6 +22,10 @@ export interface KartInput {
   bump?: number;
   /** Ăn mừng về đích. */
   cheer?: boolean;
+  /** Tiếc nuối vì về sau: cúi và lắc đầu. */
+  sad?: boolean;
+  /** Tay phải giơ cúp. */
+  cup?: boolean;
 }
 
 /** Gốc đuôi, độ ngả của khớp đầu, độ cong thêm ở mỗi khớp sau. */
@@ -45,6 +49,22 @@ function against(frame: number, picks: number[]): number {
     return Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b);
   };
   return picks.reduce((x, y) => (far(y) > far(x) ? y : x));
+}
+/** Cúp vàng, gốc ở đáy. */
+function buildCup(): THREE.Mesh {
+  const gold = 0xffc21a;
+  const turn = (p: [number, number][]): THREE.BufferGeometry => new THREE.LatheGeometry(p.map(([x, y]) => new THREE.Vector2(x, y)), 24);
+  const ear = (x: number): THREE.BufferGeometry => tint(new THREE.TorusGeometry(0.085, 0.022, 8, 18), gold, new THREE.Matrix4().makeTranslation(x * 0.19, 0.4, 0));
+  const parts = [
+    tint(new THREE.CylinderGeometry(0.12, 0.14, 0.09, 20), 0x7a3b20, new THREE.Matrix4().makeTranslation(0, 0.045, 0)),
+    tint(turn([[0, 0.09], [0.1, 0.09], [0.035, 0.14], [0.035, 0.22], [0.12, 0.27], [0.19, 0.38], [0.21, 0.54], [0.18, 0.54], [0.15, 0.38], [0, 0.31]]), gold),
+    ear(-1),
+    ear(1),
+    tint(new THREE.SphereGeometry(0.06, 12, 8), 0xff5a36, new THREE.Matrix4().makeTranslation(0, 0.41, 0.17)),
+  ];
+  const m = new THREE.Mesh(merge(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.35, side: THREE.DoubleSide }));
+  m.castShadow = true;
+  return m;
 }
 const ease = (dt: number, k: number): number => 1 - Math.exp(-dt * k);
 const v1 = new THREE.Vector3();
@@ -73,6 +93,8 @@ export class Kart {
   private drift = 0;
   private bump = 0;
   private cheer = 0;
+  private sad = 0;
+  private cup: THREE.Mesh | null = null;
   private time = Math.random() * 9;
 
   constructor(look: Look, frame: number, num = 1) {
@@ -213,7 +235,10 @@ export class Kart {
     this.drift += (inp.drift - this.drift) * ease(dt, 10);
     this.bump = Math.max(inp.bump ?? 0, this.bump - dt * 1.8);
     this.cheer += ((inp.cheer ? 1 : 0) - this.cheer) * ease(dt, 6);
-    const { steer, boost, drift, bump, cheer } = this;
+    this.sad += ((inp.sad ? 1 : 0) - this.sad) * ease(dt, 3);
+    if (inp.cup && !this.cup) this.body.add((this.cup = buildCup()));
+    if (this.cup) this.cup.visible = !!inp.cup;
+    const { steer, boost, drift, bump, cheer, sad } = this;
     // Thân xe lắc như lò xo.
     const want = -steer * run * 0.1 - inp.drift * 0.07;
     this.rollV += ((want - this.roll) * 170 - this.rollV * 11) * dt;
@@ -231,11 +256,11 @@ export class Kart {
     // Người ngả ngược chiều cua, đầu trễ hơn thân một chút. Cánh cụt ngả mạnh nhất.
     const lean = id === 'canhcut' ? 0.34 : 0.16;
     this.rider.rotation.z = -steer * 0.16 * (0.3 + run) - drift * (lean - 0.1) + cheer * Math.sin(t * 7) * 0.09;
-    this.rider.rotation.x = -boost * 0.12;
+    this.rider.rotation.x = -boost * 0.12 + sad * 0.1;
     this.rider.position.y = SEAT[1] + cheer * Math.abs(Math.sin(t * 7)) * 0.05;
     const h = b.head;
     const nod = id === 'gautruc' ? cheer * Math.sin(t * 9) * 0.4 : cheer * Math.sin(t * 7) * 0.12;
-    h.rotation.set(0, -steer * 0.35 + nod, steer * 0.1 + Math.sin(t * 2.1) * 0.03 - this.rollV * 0.06);
+    h.rotation.set(sad * 0.34, -steer * 0.35 + nod + sad * Math.sin(t * 3.4) * 0.3, steer * 0.1 + Math.sin(t * 2.1) * 0.03 - this.rollV * 0.06);
     // Cá nóc phồng to khi tăng tốc.
     const swell = HEAD * (id === 'noc' ? 1 + boost * 0.17 + boost * Math.sin(t * 20) * 0.012 : 1);
     h.scale.set(swell, swell * (1 + Math.sin(t * 13) * 0.012 * (0.4 + run) - this.rollV * this.rollV * 0.004), swell);
@@ -246,7 +271,7 @@ export class Kart {
 
     // Ếch chớp mắt nhiều hơn các con khác.
     const wink = id === 'ech' ? t % 1.9 < 0.13 || (t + 0.32) % 5.7 < 0.13 : t % 3.4 < 0.12;
-    const lid = wink ? 0.1 : 1 - bump * 0.45;
+    const lid = wink ? 0.1 : 1 - Math.max(bump * 0.45, sad * 0.4);
     for (const l of b.lids) l.scale.y = lid;
     const puff = Math.max(0, Math.sin(t * 2.3)) ** 2;
     for (const p of b.puff) p.scale.setScalar(0.72 + puff * 0.6);
@@ -269,13 +294,13 @@ export class Kart {
     const shake = Math.sin(t * 11) * 0.1 * (0.3 + run);
     if (this.id === 'tho') {
       // Tai ngả hẳn ra sau khi tăng tốc, lắc khi drift.
-      const back = -run * 0.28 - boost * 0.8;
+      const back = -run * 0.28 * (1 - this.sad) - boost * 0.8 + this.sad * 0.5;
       const sway = drift * (0.28 + Math.sin(t * 15) * 0.16) + steer * 0.1;
       b.ears.forEach((e, i) => e.rotation.set(back + Math.sin(t * 9 + i) * 0.05, 0, (i ? -0.16 : 0.16) * (1 - boost * 0.5) + sway));
       b.tips.forEach((e, i) => e.rotation.set(back * 0.7 + Math.sin(t * 9 + i - 0.9) * 0.1 * (0.4 + run), 0, sway * 1.3));
       return;
     }
-    const lay = this.id === 'cao' ? -run * 0.2 - boost * 0.45 : -run * 0.22 - boost * 0.15;
+    const lay = (this.id === 'cao' ? -run * 0.2 - boost * 0.45 : -run * 0.22 - boost * 0.15) - this.sad * 0.35;
     b.ears.forEach((e, i) => (e.rotation.x = lay + shake * (i % 2 ? 1 : 0.8)));
   }
 
@@ -308,8 +333,12 @@ export class Kart {
         const beat = Math.sin(t * 9);
         // Gấu trúc xoa bụng tay trái, vẫy tay phải; con khác giơ cả hai tay.
         const pat = this.id === 'gautruc' && x < 0;
-        const up = pat ? new THREE.Vector3(-0.06 + Math.cos(t * 9) * 0.05, 0.24 + beat * 0.06, 0.37) : new THREE.Vector3(x * (0.6 + beat * 0.08), 0.78 + (x > 0 ? beat : -beat) * 0.07, 0.12);
+        const up = pat ? new THREE.Vector3(-0.06 + Math.cos(t * 9) * 0.05, 0.24 + beat * 0.06, 0.37) : new THREE.Vector3(x * (0.6 + beat * 0.08 + (this.cup?.visible && x > 0 ? 0.12 : 0)), 0.78 + (x > 0 ? beat : -beat) * 0.07, 0.12);
         grip.lerp(up.applyMatrix4(this.rider.matrix), this.cheer);
+      }
+      if (this.cup && x > 0) {
+        this.cup.position.copy(grip);
+        this.cup.rotation.set(0, 0, -0.12 + Math.sin(t * 9) * 0.08);
       }
       this.hands[i]!.position.copy(grip);
       this.arms[i]!.set(shoulder, grip);

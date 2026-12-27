@@ -1,5 +1,8 @@
-/** Mọi âm thanh tổng hợp bằng Web Audio, không dùng file. */
+import { Music } from './music.ts';
+
+/** Tiếng động tổng hợp bằng Web Audio, không dùng file. Nhạc nền là tệp mp3, xem music.ts. */
 export class Sound {
+  readonly music = new Music();
   on = localStorage.getItem('tf-sound') !== '0';
   private ctx: AudioContext | null = null;
   private out!: GainNode;
@@ -15,7 +18,11 @@ export class Sound {
       this.out = x.createGain();
       this.out.gain.value = this.on ? 0.5 : 0;
       const comp = x.createDynamicsCompressor();
-      this.out.connect(comp).connect(x.destination);
+      // Chặn vỡ tiếng khi nhạc và nhiều tiếng động cùng lúc.
+      const limit = x.createDynamicsCompressor();
+      Object.entries({ threshold: -3, knee: 0, ratio: 20, attack: 0.002, release: 0.15 }).forEach(([k, n]) => (limit[k as 'ratio'].value = n));
+      this.out.connect(comp).connect(limit).connect(x.destination);
+      this.music.attach(x, limit);
       this.noise = x.createBuffer(1, x.sampleRate, x.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -168,7 +175,8 @@ export class Sound {
   lap(): void {
     [523, 659, 784].forEach((f, i) => this.tone(f, f, 0.16, 0.25, 'triangle', i * 0.09));
   }
-  finish(): void {
-    [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, f, 0.24, 0.3, 'triangle', i * 0.13));
+  finish(sad: boolean): void {
+    if (sad) [392, 370, 349, 330].forEach((f, i) => this.tone(f, f * (i === 3 ? 0.8 : 0.97), i === 3 ? 0.6 : 0.22, 0.26, 'triangle', i * 0.2));
+    else [523, 659, 784, 1047, 784, 1047].forEach((f, i) => this.tone(f, f, 0.24, 0.3, 'triangle', i * 0.13));
   }
 }

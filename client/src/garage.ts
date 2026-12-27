@@ -88,6 +88,8 @@ const ACTS: Record<string, KartInput> = {
   'Tăng tốc': { steer: 0, speed: 34, drift: 0, boost: true },
   'Bị va': { steer: 0, speed: 6, drift: 0, boost: false, bump: 1 },
   'Ăn mừng': { steer: 0, speed: 4, drift: 0, boost: false, cheer: true },
+  'Thắng cuộc': { steer: 0, speed: 4, drift: 0, boost: false, cheer: true, cup: true },
+  'Tiếc nuối': { steer: 0, speed: 4, drift: 0, boost: false, sad: true },
 };
 let act = query.get('act') ?? 'Chạy';
 

@@ -13,6 +13,7 @@ const MIME: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.json': 'application/json; charset=utf-8',
+  '.mp3': 'audio/mpeg',
 };
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 const TICK_MS = 1000 / 60;
@@ -37,7 +38,7 @@ export async function startServer(opt: { port: number; host: string; dir: string
       .slice(0, 60);
   const http = createServer((req, res) => {
     if (req.url === '/rooms') return void res.writeHead(200, { 'content-type': MIME['.json'], 'cache-control': 'no-store' }).end(JSON.stringify(list()));
-    void file(opt.dir, req.url ?? '/').then(([status, type, body]) => res.writeHead(status, { 'content-type': type }).end(body));
+    void file(opt.dir, req.url ?? '/').then(([status, type, body]) => res.writeHead(status, { 'content-type': type, ...(type === MIME['.mp3'] && { 'cache-control': 'max-age=86400' }) }).end(body));
   });
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 1024 });
   const alive = new WeakSet<object>();

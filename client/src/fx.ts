@@ -12,6 +12,44 @@ const MAX_PUFFS = 260;
 const MAX_SKIDS = 700;
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 
+const PAPERS = 150;
+/** Pháo giấy rơi quanh xe thắng cuộc; vị trí tính thẳng từ thời gian nên không phải lưu từng mảnh. */
+export class Confetti {
+  readonly mesh: THREE.InstancedMesh;
+  private t = 0;
+  private readonly m = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly e = new THREE.Euler();
+  private readonly p = new THREE.Vector3();
+  private readonly s = new THREE.Vector3();
+  private readonly seeds = Array.from({ length: PAPERS }, () => [Math.random() * 6.283, 0.8 + Math.random() * 3.4, Math.random(), 1.5 + Math.random()] as const);
+
+  constructor(scene: THREE.Scene) {
+    this.mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.17, 0.11), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), PAPERS);
+    this.mesh.frustumCulled = this.mesh.visible = false;
+    const colors = [0xff5a36, 0xffc414, 0x4dfcd6, 0x3e8bff, 0xff7ac0, 0x7ed04b];
+    this.seeds.forEach((_, i) => this.mesh.setColorAt(i, new THREE.Color(colors[i % colors.length])));
+    scene.add(this.mesh);
+  }
+
+  update(dt: number, at: THREE.Vector3 | null): void {
+    this.mesh.visible = !!at;
+    this.t = at ? this.t + dt : 0;
+    if (!at) return;
+    this.mesh.position.copy(at);
+    const t = this.t;
+    this.seeds.forEach(([a, r, k, v], i) => {
+      // Mảnh nào chưa tới lượt rơi thì giấu đi, để pháo bắt đầu từ trên cao.
+      const fall = t * v * 0.42 - k;
+      const y = 5.2 * (1 - (fall % 1));
+      this.p.set(Math.sin(a) * r + Math.sin(t * 2.2 + a * 3) * 0.3, y, Math.cos(a) * r);
+      this.q.setFromEuler(this.e.set(t * 5 * v + a, t * 3 + k * 6, a));
+      this.mesh.setMatrixAt(i, this.m.compose(this.p, this.q, this.s.setScalar(fall < 0 ? 0 : Math.min(1, y / 0.6))));
+    });
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
 /** Khói bụi tròn kiểu hoạt hình và vết bánh xe. */
 export class Fx {
   private readonly puffs: (Puff | null)[] = Array.from({ length: MAX_PUFFS }, () => null);
