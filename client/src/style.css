@@ -94,9 +94,16 @@ summary { cursor: pointer; }
 #pad { inset: 0; }
 #pad .steer { position: absolute; left: 20px; bottom: 20px; width: min(230px, 36vw); height: 96px; border-radius: 48px; background: #17324a55; border: 3px solid #ffffffaa; pointer-events: auto; touch-action: none; display: grid; place-items: center; }
 #pad .steer i { width: 70px; height: 70px; border-radius: 50%; background: #ffffffdd; pointer-events: none; }
-#pad .btns { position: absolute; right: 16px; bottom: 16px; display: grid; grid-template-columns: repeat(2, 76px); gap: 10px; }
+#pad .btns { position: absolute; right: 16px; bottom: 16px; display: grid; grid-template-columns: repeat(2, 76px); gap: 16px 10px; }
 #pad .btns button { pointer-events: auto; touch-action: none; height: 68px; border-radius: 34px; padding: 0; background: #ffffffcc; font-weight: 800; text-shadow: none; color: var(--ink); }
 #pad .stop { position: absolute; left: 20px; bottom: 128px; width: 110px; height: 48px; border-radius: 24px; padding: 0; pointer-events: auto; touch-action: none; background: #ffffffcc; font-weight: 800; text-shadow: none; }
+#pad button { position: relative; }
+#pad .stop { position: absolute; color: var(--ink); }
+#pad button b { position: absolute; left: 50%; top: -9px; translate: -50% 0; min-width: 24px; height: 22px; padding: 0 7px; border-radius: 8px; background: var(--ink); color: #fff; font-size: 13px; line-height: 22px; pointer-events: none; }
+#pad .steer b { position: absolute; top: 50%; translate: 0 -50%; min-width: 30px; height: 30px; border-radius: 9px; background: var(--ink); color: #fff; font-size: 16px; line-height: 30px; text-align: center; text-shadow: none; pointer-events: none; }
+#pad .steer b:first-child { left: 12px; }
+#pad .steer b:last-child { right: 12px; }
+#pad .steer i { z-index: 1; }
 #pad button.on { background: var(--sun); }
 .touching #net { top: 4px; }
 .touching #speed { bottom: auto; top: 20px; right: 90px; }
@@ -132,4 +139,8 @@ dialog::backdrop { background: #17324a66; }
   #menu { top: auto; bottom: 12px; translate: none; max-height: 62dvh; }
   .touching #flux { bottom: 222px; width: 70vw; }
   #pad .btns { grid-template-columns: repeat(2, 68px); }
+  #pad .steer { width: 46vw; }
+  #pad .steer i { width: 60px; height: 60px; }
+  #pad .steer b:first-child { left: 8px; }
+  #pad .steer b:last-child { right: 8px; }
 }

@@ -314,10 +314,11 @@ function hud(w: World, me: number): void {
 
   const t = c.hook || w.tick < w.go ? null : hookTarget(w, me);
   const toGap = along(GAP.from, c.s);
-  const [boostKey, itemKey, hookKey] = $('pad').hidden ? ['J', 'K', 'L'] : ['Tốc', 'nút đồ', 'Móc'];
-  skill('boost', boostKey!, c.flux > 4 ? 1 : 0, c.boosting > 0);
-  skill('hook', hookKey!, t ? 1 : 0, c.hook > 0);
-  itemSlot(w, me, itemKey!);
+  // Phím ảo cũng ghi các ký tự này nên lời nhắc dùng chung được.
+  const [boostKey, itemKey, hookKey] = ['J', 'K', 'L'];
+  skill('boost', c.flux > 4, c.boosting > 0);
+  skill('hook', !!t, c.hook > 0);
+  itemSlot(w, me);
   // Phím bên trái sáng lên khi bấm.
   $('m-left').classList.toggle('on', c.steer < -0.1);
   $('m-right').classList.toggle('on', c.steer > 0.1);
@@ -351,19 +352,17 @@ function hud(w: World, me: number): void {
   drawMap(w, me);
 }
 
-/** Ô chiêu cạnh thanh Flux: phím, sẵn sàng hay chưa, đang dùng. */
-function skill(id: string, key: string, ready: number, on: boolean): void {
+/** Ô chiêu góc phải: sẵn sàng hay chưa, đang dùng. */
+function skill(id: string, ready: boolean, on: boolean): void {
   const e = $(`k-${id}`);
-  const b = e.querySelector('b')!;
-  if (b.textContent !== key) b.textContent = key;
-  e.classList.toggle('ready', ready > 0);
+  e.classList.toggle('ready', ready);
   e.classList.toggle('on', on);
 }
 let slotKey = '';
-function itemSlot(w: World, me: number, key: string): void {
+function itemSlot(w: World, me: number): void {
   const c = w.cars[me]!;
   const rolling = c.item > 0 && w.tick < c.itemAt;
-  skill('item', key, c.item && !rolling ? 1 : 0, false);
+  skill('item', c.item > 0 && !rolling, false);
   // Lúc vừa nhặt thì các món chạy vòng rồi mới dừng ở món nhận được.
   const show = rolling ? 1 + (Math.floor(w.tick / 4) % 8) : c.item;
   const now = `${show}|${rolling}`;
@@ -463,6 +462,7 @@ renderer.setAnimationLoop((now) => {
     }
     acc += dt;
     const i = pauseBox.open ? { btn: 0, steer: 0 } : input.read();
+    if (acc >= DT) input.taken();
     for (; acc >= DT; acc -= DT) link.tick(i.btn, i.steer);
     const live = link.world!;
     view.update(live, link.drawn(acc / DT, dt), me, dt, camera, sun);

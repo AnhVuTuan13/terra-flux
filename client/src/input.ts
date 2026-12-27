@@ -17,6 +17,8 @@ export class Input {
   onPause: () => void = () => {};
   private readonly down = new Set<string>();
   private touchBtn = 0;
+  /** Nút vừa chạm, giữ lại tới khi có một tick đọc, để chạm thật nhanh cũng không bị sót. */
+  private tapped = 0;
   private touchSteer = 0;
   private readonly pad: HTMLElement;
   private padStart = false;
@@ -28,12 +30,16 @@ export class Input {
       if (e.code === 'Escape' && !e.repeat) this.onPause();
       if (e.code in KEYS || LEFT.includes(e.code) || RIGHT.includes(e.code) || IDLE.includes(e.code)) {
         this.down.add(e.code);
+        if (!e.repeat) this.tapped |= KEYS[e.code] ?? 0;
         // Phím cách và mũi tên không được bấm nút hay cuộn trang khi đang đua.
         if (document.body.dataset.screen === 'race') e.preventDefault();
       }
     });
     addEventListener('keyup', (e) => this.down.delete(e.code));
-    addEventListener('blur', () => this.down.clear());
+    addEventListener('blur', () => {
+      this.down.clear();
+      this.tapped = 0;
+    });
     this.touch();
   }
 
@@ -68,6 +74,7 @@ export class Input {
       b.addEventListener('pointerdown', (e) => {
         b.setPointerCapture(e.pointerId);
         this.touchBtn |= bit;
+        this.tapped |= bit;
         b.classList.add('on');
       });
       const off = (): void => {
@@ -80,8 +87,13 @@ export class Input {
     this.pad.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
+  /** Gọi sau khi phím đã vào ít nhất một tick. */
+  taken(): void {
+    this.tapped = 0;
+  }
+
   read(): { btn: number; steer: number } {
-    let btn = this.touchBtn;
+    let btn = this.touchBtn | this.tapped;
     let steer = this.touchSteer;
     for (const k of this.down) btn |= KEYS[k] ?? 0;
     steer += Number(RIGHT.some((k) => this.down.has(k))) - Number(LEFT.some((k) => this.down.has(k)));
