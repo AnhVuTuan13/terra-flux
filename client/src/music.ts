@@ -1,6 +1,6 @@
 import type { MapId } from '../../shared/maps.ts';
 import { teamScores, type Mode } from '../../shared/net.ts';
-import { order, retired, type World } from '../../shared/sim.ts';
+import { order, settled, type World } from '../../shared/sim.ts';
 
 /** Tệp nhạc nằm ở client/public/music/<id>.mp3. Thiếu tệp nào thì đoạn đó im lặng, game vẫn chạy. */
 export const SONGS = ['race', 'playful', 'snazzy', 'otoon', 'arcade', 'winner', 'level', 'vodevil', 'comedy'] as const;
@@ -37,7 +37,7 @@ export function outcome(w: World, mode: Mode, i: number): Outcome {
   if (n < 2) return 'alone';
   const o = order(w);
   if (mode !== 'solo') {
-    if (!w.cars.every((c) => c.done || retired(c))) return 'wait';
+    if (!settled(w)) return 'wait';
     return teamScores(o, w.cars.map((c) => c.team))[0]!.team === w.cars[i]!.team ? 'win' : 'lose';
   }
   const place = o.indexOf(i) + 1;

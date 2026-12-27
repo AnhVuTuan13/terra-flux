@@ -128,8 +128,9 @@ export const unpack = (p: Packed, map: MapId): World => ({
   crates: p.q,
 });
 
-const PLACE_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
-/** Điểm từng đội theo thứ hạng của các xe, đội cao điểm đứng trước; bằng điểm thì đội có xe về trước thắng. */
+/** Điểm theo hạng; trận ít xe thì chỉ dùng các mức đầu. */
+export const PLACE_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
+/** Điểm từng đội theo thứ hạng của các xe, đội cao điểm đứng trước; bằng điểm thì đội có xe hạng cao nhất thắng (hai đội không thể trùng hạng). */
 export function teamScores(ranking: number[], teams: number[]): { team: number; points: number }[] {
   const sum = new Map<number, number>();
   ranking.forEach((slot, r) => sum.set(teams[slot]!, (sum.get(teams[slot]!) ?? 0) + PLACE_POINTS[r]!));

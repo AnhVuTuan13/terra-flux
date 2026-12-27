@@ -224,20 +224,27 @@ export function createWorld(teams: number[], map: MapId = 'xuan'): World {
   return { map, tick: 0, go: COUNTDOWN, next: 1, cars, things: [], crates: T.crates.map(() => 0) };
 }
 
-/** Người chơi bỏ cuộc: xe biến khỏi đường và xếp cuối. */
+/** Người chơi bỏ cuộc: xe biến khỏi đường, giữ quãng đường đã đi để xếp hạng. */
 export function retire(c: Car): void {
   c.dead = 1e9;
-  c.prog = -1e6;
 }
 export const retired = (c: Car): boolean => c.dead > 1e6;
 
-/** Chỉ số xe theo thứ hạng, đầu bảng trước. */
+/** Các xe sau còn chừng này tick từ khi xe đầu tiên về đích. */
+export const GRACE = 40 * 60;
+/** Tick cuối còn được tính về đích; vô hạn khi chưa xe nào về. */
+export const deadline = (w: World): number => Math.min(...w.cars.map((c) => c.done || Infinity)) + GRACE;
+export const timeUp = (w: World): boolean => w.tick > deadline(w);
+/** Thứ hạng không đổi nữa: xe nào cũng về đích hoặc bỏ cuộc, hoặc đã hết giờ. */
+export const settled = (w: World): boolean => timeUp(w) || w.cars.every((c) => c.done || retired(c));
+
+/** Chỉ số xe theo thứ hạng: xe về đích theo giờ, rồi xe còn đua, rồi xe bỏ cuộc; hai nhóm sau theo quãng đường. */
 export function order(w: World): number[] {
   return w.cars.map((_, i) => i).sort((a, b) => {
     const p = w.cars[a]!;
     const q = w.cars[b]!;
     if (p.done || q.done) return (p.done || Infinity) - (q.done || Infinity) || a - b;
-    return q.prog - p.prog || a - b;
+    return Number(retired(p)) - Number(retired(q)) || q.prog - p.prog || a - b;
   });
 }
 
@@ -589,7 +596,7 @@ function drive(w: World, T: Track, air: Air, slot: number, rank: number): void {
   place(T, c);
   fence(w, T, c);
   floor(w, T, air, c);
-  if (!c.done && c.prog >= LAPS * T.length) c.done = w.tick;
+  if (!c.done && c.prog >= LAPS * T.length && !timeUp(w)) c.done = w.tick;
 }
 
 /** Trên đường mây: đang bay thì gió dẫn xe về giữa cung đường; chạm mây thì tự lái, gió chỉ đỡ một phần. */
@@ -962,7 +969,7 @@ function pick(w: World, slot: number, rank: number, lead: number): number {
   return BALL;
 }
 function crates(w: World, T: Track, air: Air, rank: number[]): void {
-  const lead = Math.max(...w.cars.map((c) => c.prog));
+  const lead = Math.max(...w.cars.map((c) => (retired(c) ? -Infinity : c.prog)));
   const off = T.def.treats?.when && !T.def.treats.when.includes(air.index);
   T.crates.forEach((q, i) => {
     if (w.tick < w.crates[i]! || (q.treat && off)) return;
@@ -985,11 +992,15 @@ export function step(w: World): void {
   const air = airOf(T, w.tick);
   const rank: number[] = [];
   order(w).forEach((slot, r) => (rank[slot] = r));
+  const late = timeUp(w);
   w.cars.forEach((c, i) => {
-    if (c.done) cruise(T, c);
+    const gone = c.prog;
+    if (c.done || late) cruise(T, c);
     if (c.dead) {
       if (--c.dead === 0) respawn(T, c);
     } else if (w.tick > w.go) drive(w, T, air, i, rank[i]!);
+    // Hết giờ thì xe chỉ chạy cho vui, quãng đường chốt lại.
+    if (late) c.prog = gone;
     c.prev = c.btn;
   });
   collide(w);

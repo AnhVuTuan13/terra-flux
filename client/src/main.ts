@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { weatherAt, windAt } from '../../shared/hazards.ts';
 import { MAP_GROUPS, MAP_IDS, type MapId, type MapPick } from '../../shared/maps.ts';
-import { DRIVER_IDS, GEAR_IDS, KART_IDS, KIT_IDS, MODES, teamScores, type Look, type Mode, type RoomRow } from '../../shared/net.ts';
-import { BEE, BRAKE, DRIFT, DT, GAS, hookTarget, LAPS, order, retired, speedOf, WALL, type World } from '../../shared/sim.ts';
+import { DRIVER_IDS, GEAR_IDS, KART_IDS, KIT_IDS, MODES, PLACE_POINTS, teamScores, type Look, type Mode, type RoomRow } from '../../shared/net.ts';
+import { BEE, BRAKE, deadline, DRIFT, DT, GAS, hookTarget, LAPS, order, retired, settled, speedOf, timeUp, WALL, type World } from '../../shared/sim.ts';
 import type { Track } from '../../shared/track.ts';
 import { Sound } from './audio.ts';
 import { CARS } from './cars.ts';
@@ -555,14 +555,23 @@ const time = (ticks: number): string => {
 let flash = { text: '', bad: false, until: 0 };
 const say = (text: string, bad = false, ms = 1300): void => void (flash = { text, bad, until: performance.now() + ms });
 
+/** Số giây còn lại để về đích; 0 khi chưa ai về hoặc đã hết giờ. */
+const remain = (w: World): number => {
+  const left = deadline(w) - w.tick;
+  return Number.isFinite(left) ? Math.max(0, Math.ceil(left / 60)) : 0;
+};
+
 function hud(w: World, me: number): void {
   const c = w.cars[me]!;
   const o = order(w);
   $('rank').children[0]!.textContent = String(o.indexOf(me) + 1);
   $('rank').children[1]!.textContent = `/${w.cars.length}`;
   const lap = Math.min(LAPS, Math.max(1, Math.floor(c.prog / T.length) + 1));
-  $('lap').textContent = `Vòng ${lap}/${LAPS} · ${time(Math.max(0, (c.done || w.tick) - w.go)).slice(0, -1)}`;
+  $('lap').textContent = `Vòng ${lap}/${LAPS} · ${time(Math.max(0, (c.done || Math.min(w.tick, deadline(w))) - w.go)).slice(0, -1)}`;
   $('rank').hidden = w.cars.length < 2;
+  // Có xe về đích rồi thì báo các xe sau còn bao lâu.
+  const wait = remain(w);
+  $('left').textContent = wait > 0 && !c.done ? `Còn ${wait} giây để về đích` : '';
   if (lap > lastLap && lastLap) {
     sound.lap();
     say(lap === LAPS ? 'Vòng cuối!' : `Vòng ${lap}`);
@@ -604,7 +613,7 @@ function hud(w: World, me: number): void {
     }
     lastLeap = c.leap;
   } else if (c.leap < 0) lastLeap = 0;
-  if (c.done) hint = '';
+  if (c.done || timeUp(w)) hint = '';
   else if (t) hint = `Giữ ${hookKey}: ${t.hook === 1 ? (T.anchors[t.id]!.kind === 'sky' ? 'móc bóng bay qua vực' : 'móc bóng ôm cua') : 'cướp đà xe trước'}`;
   else if (c.hook === 1) hint = 'Giữ để đu';
   else if (tip) hint = tip;
@@ -675,7 +684,8 @@ function row(i: number, head: string, me: number, tail = ''): HTMLLIElement {
 let endKey = '';
 function results(w: World, me: number): void {
   const c = w.cars[me]!;
-  if (!c.done) return;
+  const late = timeUp(w);
+  if (!c.done && !late) return;
   const how = outcome(w, link.room!.mode, me);
   if (!ended) {
     ended = true;
@@ -684,12 +694,16 @@ function results(w: World, me: number): void {
     // Nhạc đua nhỏ dần, nhường tiếng về đích, rồi mới tới nhạc kết quả.
     sound.music.play(END_SONG[how], 0.7, 1.2);
     pauseBox.close();
-    say('Về đích!', false, 1800);
+    say(c.done ? 'Về đích!' : 'Hết giờ!', !c.done, 1800);
   }
-  if (w.tick - c.done < 110) return;
+  if (w.tick - (c.done || deadline(w)) < 110) return;
+  const people = late || link.room!.seats.every((s, i) => s.kind !== 'man' || w.cars[i]!.done);
+  const host = link.room!.you === link.room!.host;
+  $('ewait').textContent = !people ? `Đợi mọi người về đích, còn ${remain(w)} giây.` : !settled(w) ? `Đợi máy về đích, còn ${remain(w)} giây.` : host ? '' : 'Đợi chủ phòng bắt đầu trận mới.';
   const o = order(w);
   const room = link.room!;
-  const key = `${o.join()}|${w.cars.map((q) => q.done).join()}|${room.host}`;
+  const all = settled(w);
+  const key = `${o.join()}|${w.cars.map((q) => q.done || retired(q)).join()}|${room.host}|${all}|${people}`;
   if (key === endKey) return;
   endKey = key;
   $('end').hidden = false;
@@ -699,7 +713,6 @@ function results(w: World, me: number): void {
   const solo = room.mode === 'solo';
   const sums = solo ? [] : teamScores(o, teams);
   const place = o.indexOf(me) + 1;
-  const all = w.cars.every((q) => q.done || retired(q));
   const alone = w.cars.length < 2;
   $('etitle').textContent = alone ? `Về đích sau ${time(c.done - w.go)}` : solo ? (how === 'win' ? 'Bạn thắng!' : how === 'lose' ? 'Bạn thua rồi!' : `Bạn về thứ ${place}`) : all ? (sums[0]!.team === c.team ? 'Đội bạn thắng!' : 'Đội bạn thua rồi!') : `Bạn về thứ ${place}`;
   $('eteams').replaceChildren(
@@ -712,13 +725,11 @@ function results(w: World, me: number): void {
       return d;
     }),
   );
-  $('elist').replaceChildren(...o.map((i, r) => row(i, `${r + 1}`, me, w.cars[i]!.done ? time(w.cars[i]!.done - w.go) : retired(w.cars[i]!) ? 'bỏ cuộc' : 'đang chạy')));
-  const host = room.you === room.host;
-  const people = room.seats.every((s, i) => s.kind !== 'man' || w.cars[i]!.done);
+  const state = (i: number): string => (w.cars[i]!.done ? time(w.cars[i]!.done - w.go) : retired(w.cars[i]!) ? 'bỏ cuộc' : late ? 'chưa về đích' : 'đang chạy');
+  $('elist').replaceChildren(...o.map((i, r) => row(i, `${r + 1}`, me, solo ? state(i) : `${state(i)} · +${PLACE_POINTS[r]}`)));
   $('again').hidden = !host;
   $('tolobby').hidden = !host || !room.code;
   $<HTMLButtonElement>('again').disabled = $<HTMLButtonElement>('tolobby').disabled = !people;
-  $('ewait').textContent = !people ? 'Đợi mọi người về đích.' : host ? '' : 'Đợi chủ phòng bắt đầu trận mới.';
 }
 
 // ---------- Vòng lặp ----------

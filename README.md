@@ -44,6 +44,14 @@ Xe luôn tự chạy tới. Tay trái lái, tăng tốc, drift và phanh; tay ph
 
 Dẫn đầu dễ ra đồ thủ, bị bỏ xa dễ ra đồ đuổi. Trúng đòn thì quay gần 1 giây rồi được miễn đòn 2 giây. Đồ không hại đồng đội. Tỉ lệ nằm ở `ODDS`, các số khác ở `TUNE` trong `shared/sim.ts`.
 
+## Xếp hạng và điểm đội
+
+- Xe đầu tiên về đích thì các xe sau còn 40 giây. Hết giờ, hạng được chốt; trận đội công bố đội thắng ngay cả khi còn xe chưa về.
+- Thứ tự: xe về đích theo thời gian, rồi xe chưa về theo quãng đường, rồi xe bỏ cuộc theo quãng đường lúc bỏ.
+- Điểm theo hạng: 10, 8, 6, 5, 4, 3, 2, 1. Trận 6 xe chỉ dùng 6 mức đầu, trận 4 xe dùng 4 mức đầu. Điểm đội là tổng điểm các xe, máy cũng tính như người.
+- Bằng điểm thì đội có xe hạng cao nhất thắng.
+- Hạ đối thủ hay dùng đồ không được cộng điểm.
+
 ## Nhân vật, xe và phụ kiện
 
 Chọn ở trang đầu, mục Tay đua và xe. Bốn bộ phối tự do với nhau và chỉ đổi vẻ ngoài: tốc độ, lái và va chạm của mọi xe như nhau.

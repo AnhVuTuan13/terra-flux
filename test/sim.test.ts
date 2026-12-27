@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { think } from '../shared/bot.ts';
 import { MODES, pack, teamOf, teamScores, unpack, type Mode } from '../shared/net.ts';
-import { BALL, BEE, BOLT, BOOST, BRAKE, createWorld, DRIFT, GAS, HOOK, ITEM, LAPS, order, QUAKE, retire, SHIELD, speedOf, step, TRAP, TUNE, TURBO, WALL, type World } from '../shared/sim.ts';
+import { BALL, BEE, BOLT, BOOST, BRAKE, createWorld, DRIFT, GAS, GRACE, HOOK, ITEM, LAPS, order, QUAKE, retire, settled, SHIELD, speedOf, step, TRAP, TUNE, TURBO, WALL, type World } from '../shared/sim.ts';
 import { spotAt, weatherAt, windAt } from '../shared/hazards.ts';
 import { MAP_IDS, type MapId } from '../shared/maps.ts';
 import { HALF_WIDTH, trackOf } from '../shared/track.ts';
@@ -544,6 +544,41 @@ describe('chất riêng của từng bản đồ', () => {
   });
 });
 
+describe('cách xếp hạng', () => {
+  it('về đích theo giờ, rồi xe còn đua theo quãng đường, rồi xe bỏ cuộc theo quãng đường lúc bỏ', () => {
+    const w = createWorld([0, 1, 2, 3, 4, 5]);
+    [900, 100, 500, 700, 990, 300].forEach((p, i) => (w.cars[i]!.prog = p));
+    w.cars[1]!.done = 50;
+    retire(w.cars[4]!);
+    retire(w.cars[0]!);
+    expect(order(w)).toEqual([1, 3, 2, 5, 4, 0]);
+    run(w, 60, 0);
+    expect(order(w)).toEqual([1, 3, 2, 5, 4, 0]);
+  });
+  it('hết 40 giây thì chốt: xe chưa về không thêm quãng đường, không về đích được nữa', () => {
+    const w = createWorld([0, 1, 1]);
+    w.tick = w.go + 100;
+    w.cars[0]!.done = w.tick;
+    w.cars[1]!.prog = LAPS * X.length - 3000;
+    w.cars[2]!.prog = LAPS * X.length - 0.5;
+    w.tick += GRACE - 1;
+    expect(settled(w)).toBe(false);
+    const near = structuredClone(w);
+    near.cars[2]!.prog = LAPS * X.length + 1;
+    step(near);
+    expect(near.cars[2]!.done).toBe(near.tick);
+    w.cars[2]!.prog = 200;
+    step(w);
+    step(w);
+    expect(settled(w)).toBe(true);
+    w.cars[2]!.prog = LAPS * X.length + 5;
+    const at = w.cars.map((c) => c.prog);
+    run(w, 300, GAS);
+    expect(w.cars.slice(1).map((c) => c.done)).toEqual([0, 0]);
+    expect(w.cars.slice(1).map((c) => c.prog)).toEqual(at.slice(1));
+  });
+});
+
 describe('cả trận', () => {
   it.each(Object.keys(MODES) as Mode[])('xe máy chạy hết trận, chế độ %s', (mode) => {
     const w = createWorld(Array.from({ length: MODES[mode].cars }, (_, i) => teamOf(mode, i)));
@@ -570,5 +605,7 @@ describe('cả trận', () => {
   });
   it('cộng điểm đội theo thứ hạng', () => {
     expect(teamScores([0, 3, 2, 1], [0, 0, 1, 1])).toEqual([{ team: 0, points: 15 }, { team: 1, points: 14 }]);
+    // Đội 3 bằng nhau 18 điểm: đội có xe hạng nhất đứng trước, dù số đội lớn hơn.
+    expect(teamScores([3, 0, 1, 4, 2, 5], [0, 0, 0, 1, 1, 1])).toEqual([{ team: 1, points: 18 }, { team: 0, points: 18 }]);
   });
 });

@@ -1,7 +1,7 @@
 import { think } from '../shared/bot.ts';
 import { MAP_IDS, type MapId, type MapPick } from '../shared/maps.ts';
 import { DRIVER_IDS, GEAR_IDS, KART_IDS, KIT_IDS, MODES, NAME_MAX, pack, PASS_MAX, ROOM_NAME_MAX, teamOf, type ClientMsg, type Look, type Mode, type RoomInfo, type RoomRow, type Seat, type ServerMsg } from '../shared/net.ts';
-import { createWorld, retire, step, type World } from '../shared/sim.ts';
+import { createWorld, retire, settled, step, timeUp, type World } from '../shared/sim.ts';
 
 export interface Player extends Look {
   send(msg: ServerMsg): void;
@@ -24,8 +24,6 @@ const botLook = (slot: number): Look => ({
 });
 /** Hai tick chờ sẵn trong hàng đợi để mạng rung nhẹ không làm hụt phím. */
 const QUEUE_GOAL = 2;
-/** Người cuối còn chừng này thời gian sau khi người đầu tiên về đích. */
-const GRACE = 40 * 60;
 /** Quá nhiều lần sai mật khẩu trong một phút thì phòng tạm không nhận mật khẩu. */
 const MAX_WRONG = 15;
 
@@ -118,7 +116,8 @@ export class Room {
     if (i < 0) return;
     this.players.splice(i, 1);
     if (this.world) {
-      retire(this.world.cars[p.car]!);
+      // Hết giờ thì hạng đã chốt, rời phòng không làm đổi kết quả nữa.
+      if (!timeUp(this.world)) retire(this.world.cars[p.car]!);
       this.grid[p.car]!.kind = 'none';
     }
     if (this.players.length) return this.tell();
@@ -161,8 +160,7 @@ export class Room {
   over(): boolean {
     const w = this.world;
     if (!w) return false;
-    const first = Math.min(...w.cars.map((c) => c.done || Infinity));
-    return this.players.every((p) => w.cars[p.car]!.done > 0) || w.tick > first + GRACE;
+    return settled(w) || this.players.every((p) => w.cars[p.car]!.done > 0);
   }
 
   tick(): void {

@@ -145,6 +145,8 @@ summary { cursor: pointer; }
 }
 #hint { min-height: 34px; font-size: 18px; letter-spacing: 0; }
 #msg { left: 50%; top: 17%; translate: -50% 0; font-size: 28px; font-weight: 900; text-align: center; width: 90vw; }
+#eteams > * { white-space: nowrap; }
+#left { left: 50%; top: 14px; translate: -50% 0; font-size: 24px; font-weight: 900; white-space: nowrap; color: #ffdf4d; font-variant-numeric: tabular-nums; }
 #msg.bad { color: #ffdf4d; }
 #count { left: 50%; top: 32%; translate: -50% -50%; font-size: 150px; font-weight: 900; font-style: italic; }
 #pad { inset: 0; }
@@ -176,9 +178,9 @@ dialog::backdrop { background: #17324a66; }
 #elist { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 #elist li, #eteams div { display: flex; gap: 10px; align-items: center; padding: 5px 12px; border-radius: 10px; background: #fff; }
 #elist li.me { box-shadow: inset 0 0 0 3px var(--ink); }
-#elist i, #eteams i { width: 14px; height: 14px; border-radius: 50%; background: var(--t); }
+#elist i, #eteams i { flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--t); }
 #elist span, #eteams span { margin-left: auto; font-variant-numeric: tabular-nums; }
-#eteams { display: grid; gap: 4px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+#eteams { display: grid; gap: 4px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
 #eteams:empty { display: none; }
 @media (min-width: 761px) and (min-height: 521px) and (max-height: 800px) {
   #home { gap: 10px; padding-block: 16px; }
@@ -202,6 +204,7 @@ dialog::backdrop { background: #17324a66; }
   #map { right: 12px; top: 62px; width: 84px; height: 126px; }
   #count { font-size: 100px; }
   #msg { font-size: 20px; }
+  #left { font-size: 16px; }
   #hint { font-size: 14px; min-height: 24px; }
 }
 @media (max-width: 760px) and (orientation: portrait) {
@@ -210,6 +213,7 @@ dialog::backdrop { background: #17324a66; }
   #menu { grid-template-columns: minmax(0, 1fr); }
   #menu > .panel { max-height: none; }
   #dress { width: auto !important; height: auto; }
+  #left { left: 16px; top: 104px; translate: none; }
   #end { left: 12px; right: 12px; top: auto; bottom: 12px; translate: none; width: auto; max-height: 56dvh; }
   #racks { overflow: visible; }
   .touching #flux { bottom: 222px; width: 70vw; }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Mode, RoomInfo } from '../../shared/net.ts';
-import { angle, BALL, BEE, BOLT, hookTarget, LIFE, QUAKE, SHIELD, speedOf, TRAP, TUNE, TURBO, WALL, WALL_HALF, type Thing, type World } from '../../shared/sim.ts';
+import { angle, BALL, BEE, BOLT, hookTarget, LIFE, QUAKE, retired, SHIELD, speedOf, timeUp, TRAP, TUNE, TURBO, WALL, WALL_HALF, type Thing, type World } from '../../shared/sim.ts';
 import type { Track } from '../../shared/track.ts';
 import type { Sound } from './audio.ts';
 import { merge, tint } from './bake.ts';
@@ -241,6 +241,7 @@ export class RaceView {
 
   /** k: 0..1, đã đi được bao nhiêu phần từ tick trước tới tick này. */
   update(w: World, k: number, poses: Pose[], me: number, dt: number, camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight): void {
+    const late = timeUp(w);
     w.cars.forEach((c, i) => {
       const r = this.rigs[i];
       const p = poses[i];
@@ -289,7 +290,7 @@ export class RaceView {
       root.scale.setScalar(r.size);
       this.items(w, r, i, me, p, near);
       const push = c.boosting > 0 || c.mini > 0;
-      const end = c.done ? outcome(w, this.mode, i) : null;
+      const end = c.done || (late && !retired(c)) ? outcome(w, this.mode, i) : null;
       const sad = !!end && isSad(end);
       r.kart.update(dt, { steer: c.st, speed, drift: c.drift, boost: push, bump: Math.max(r.hit, c.spin ? 1 : 0), cheer: !!end && !sad, sad, cup: end === 'win' });
       if (i === me) this.papers.update(dt, end === 'win' ? root.position : null);
@@ -327,8 +328,9 @@ export class RaceView {
     this.target(w, me, poses, dt);
     this.fx.update(dt);
     // Về đích rồi thì hộp quà chỉ còn chắn camera.
-    this.boxes.visible = !w.cars[me]!.done;
-    this.front = w.cars[me]!.done ? Math.min(1, this.front + dt / 1.5) : 0;
+    const over = late || w.cars[me]!.done > 0;
+    this.boxes.visible = !over;
+    this.front = over ? Math.min(1, this.front + dt / 1.5) : 0;
     this.camera(w, poses[me]!, me, dt, camera);
     const p = poses[me]!;
     sun.position.set(p.x + 22, p.y + 42, p.z + 16);
