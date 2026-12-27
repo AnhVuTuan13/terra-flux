@@ -1,4 +1,4 @@
-import { ANCHORS, GAP, HALF_WIDTH, LENGTH, along, inGap, locate, pointAt, roadY, wrap } from './track.ts';
+import { ANCHORS, CRATES, GAP, HALF_WIDTH, LENGTH, along, inGap, locate, pointAt, roadY, wrap } from './track.ts';
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -11,7 +11,28 @@ export const BRAKE = 2;
 export const DRIFT = 4;
 export const BOOST = 8;
 export const HOOK = 16;
-export const WALL = 32;
+export const ITEM = 32;
+
+/** Đồ nhặt từ hộp quà; 0 là tay không. */
+export const TURBO = 1;
+export const SHIELD = 2;
+export const WALL = 3;
+export const TRAP = 4;
+export const BALL = 5;
+export const BEE = 6;
+export const QUAKE = 7;
+export const BOLT = 8;
+/** Độ dễ ra của từng món khi đang dẫn đầu và khi bị bỏ xa. Dẫn đầu nhận đồ giữ chỗ, đi sau nhận đồ để đuổi. */
+const ODDS: Record<number, [number, number]> = {
+  [TURBO]: [1, 4],
+  [SHIELD]: [3, 1],
+  [WALL]: [2.2, 0.5],
+  [TRAP]: [3, 0.5],
+  [BALL]: [2, 2.5],
+  [BEE]: [0.4, 3],
+  [QUAKE]: [0.7, 1.2],
+  [BOLT]: [0, 1.4],
+};
 
 /** Mọi số chỉnh cảm giác lái nằm ở đây. */
 export const TUNE = {
@@ -34,11 +55,27 @@ export const TUNE = {
   driftFlux: 17,
   swingFlux: 13,
   boostCost: 27,
-  wallCost: 30,
-  hookCost: 12,
+  hookCost: 15,
   hookRange: 34,
-  wallLife: 7 * TICK_RATE,
+  /** Nghỉ sau khi móc xe khác, để không ai bị móc liên tục. */
+  towRest: 150,
+  /** Trúng đòn: quay tròn rồi được miễn đòn một lúc. */
+  spin: 50,
+  safe: 170,
+  hitKeep: 0.35,
+  turboTime: 1.4,
+  shieldLife: 6 * TICK_RATE,
+  slowTime: 150,
+  slowTop: 8,
+  quakeRange: 11,
+  ballSpeed: 58,
+  beeSpeed: 47,
+  beeTurn: 8,
+  roll: 40,
+  crateRest: 3 * TICK_RATE,
 };
+/** Thời gian tồn tại của vật trên đường, tính bằng tick. */
+export const LIFE: Record<number, number> = { [WALL]: 7 * TICK_RATE, [TRAP]: 20 * TICK_RATE, [BALL]: 2.4 * TICK_RATE, [BEE]: 5 * TICK_RATE };
 export const WALL_HALF = 2.9;
 
 export interface Car {
@@ -68,7 +105,17 @@ export interface Car {
   hookL: number;
   hookT: number;
   hookCd: number;
-  wallCd: number;
+  item: number;
+  /** Từ tick này mới dùng được món đang cầm. */
+  itemAt: number;
+  /** Món vừa dùng và tick dùng, để vẽ hiệu ứng. */
+  used: number;
+  usedAt: number;
+  /** Số tick còn lại của từng trạng thái. */
+  spin: number;
+  safe: number;
+  shield: number;
+  slow: number;
   /** Tick và độ mạnh của cú va gần nhất. */
   bumpAt: number;
   bump: number;
@@ -79,10 +126,16 @@ export interface Car {
   boosting: number;
   team: number;
 }
-export interface Wall {
+/** Vật trên đường: gờ chắn, vũng nhớt, bóng, ong. */
+export interface Thing {
   id: number;
+  kind: number;
   s: number;
   d: number;
+  /** Tốc độ ngang của bóng. */
+  v: number;
+  /** Xe ong đang đuổi, -1 là không có. */
+  aim: number;
   born: number;
   slot: number;
   team: number;
@@ -90,9 +143,11 @@ export interface Wall {
 export interface World {
   tick: number;
   go: number;
-  nextWall: number;
+  next: number;
   cars: Car[];
-  walls: Wall[];
+  things: Thing[];
+  /** Tick mà từng hộp quà hiện lại. */
+  crates: number[];
 }
 
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
@@ -106,12 +161,20 @@ export function createWorld(teams: number[]): World {
     return {
       x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0, yaw: p.yaw, yawV: 0, s, d, prog: s - LENGTH,
       flux: 30, steer: 0, btn: 0, prev: 0, st: 0, drift: 0, driftT: 0, mini: 0,
-      hook: 0, hookId: 0, hookL: 0, hookT: 0, hookCd: 0, wallCd: 0,
+      hook: 0, hookId: 0, hookL: 0, hookT: 0, hookCd: 0,
+      item: 0, itemAt: 0, used: 0, usedAt: -99, spin: 0, safe: 0, shield: 0, slow: 0,
       bumpAt: -99, bump: 0, dead: 0, ground: 1, done: 0, slip: 0, boosting: 0, team,
     };
   });
-  return { tick: 0, go: COUNTDOWN, nextWall: 1, cars, walls: [] };
+  return { tick: 0, go: COUNTDOWN, next: 1, cars, things: [], crates: CRATES.map(() => 0) };
 }
+
+/** Người chơi bỏ cuộc: xe biến khỏi đường và xếp cuối. */
+export function retire(c: Car): void {
+  c.dead = 1e9;
+  c.prog = -1e6;
+}
+export const retired = (c: Car): boolean => c.dead > 1e6;
 
 /** Chỉ số xe theo thứ hạng, đầu bảng trước. */
 export function order(w: World): number[] {
@@ -138,7 +201,7 @@ export function hookTarget(w: World, slot: number): { hook: 1 | 2; id: number } 
   let best = TUNE.hookRange;
   let id = -1;
   w.cars.forEach((o, i) => {
-    if (i === slot || o.dead || o.done) return;
+    if (i === slot || o.dead || o.done || (o.team !== c.team && (o.shield || o.safe))) return;
     const dx = o.x - c.x;
     const dz = o.z - c.z;
     const dist = Math.hypot(dx, dz);
@@ -150,7 +213,7 @@ export function hookTarget(w: World, slot: number): { hook: 1 | 2; id: number } 
 }
 
 function release(c: Car, bonus: number): void {
-  if (c.hook) c.hookCd = 45;
+  if (c.hook) c.hookCd = c.hook === 2 ? TUNE.towRest : 45;
   c.hook = 0;
   if (bonus) c.mini = Math.max(c.mini, bonus);
 }
@@ -160,6 +223,88 @@ function hit(w: World, c: Car, power: number): void {
   if (w.tick - c.bumpAt > 24) c.flux = Math.min(MAX_FLUX, c.flux + Math.min(8, power));
   c.bumpAt = w.tick;
   c.bump = power;
+}
+
+/** Trúng đòn. Khiên đỡ được một đòn; vừa trúng xong thì được miễn. */
+function strike(w: World, c: Car): void {
+  if (guard(c)) return;
+  c.vx *= TUNE.hitKeep;
+  c.vz *= TUNE.hitKeep;
+  if (c.ground) c.vy = 5;
+  c.ground = 0;
+  c.drift = 0;
+  c.mini = 0;
+  c.spin = TUNE.spin;
+  c.safe = TUNE.safe;
+  release(c, 0);
+  c.bumpAt = w.tick;
+  c.bump = 14;
+}
+function guard(c: Car): boolean {
+  if (c.safe || c.done || c.dead) return true;
+  if (!c.shield) return false;
+  c.shield = 0;
+  c.safe = 40;
+  return true;
+}
+
+/** Đối thủ gần nhất phía trước trong tầm range mét, -1 là không có. */
+export function foeAhead(w: World, slot: number, range: number): number {
+  const c = w.cars[slot]!;
+  let best = range;
+  let id = -1;
+  w.cars.forEach((o, i) => {
+    const gap = along(o.s, c.s);
+    if (o.team === c.team || o.dead || o.done || gap <= 2 || gap >= best) return;
+    best = gap;
+    id = i;
+  });
+  return id;
+}
+
+/** Dùng món đang cầm; trả về false nếu lúc này chưa dùng được. */
+function use(w: World, slot: number): boolean {
+  const c = w.cars[slot]!;
+  const put = (kind: number, ahead: number, v = 0, aim = -1): void => {
+    const edge = kind === WALL ? HALF_WIDTH - WALL_HALF : HALF_WIDTH - 1.2;
+    w.things.push({ id: w.next++, kind, s: wrap(c.s + ahead), d: clamp(c.d, -edge, edge), v, aim, born: w.tick, slot, team: c.team });
+  };
+  switch (c.item) {
+    case TURBO:
+      c.mini = TUNE.turboTime;
+      break;
+    case SHIELD:
+      c.shield = TUNE.shieldLife;
+      break;
+    case WALL:
+    case TRAP: {
+      const back = c.item === WALL ? -5.5 : -3.6;
+      if (!c.ground || inGap(wrap(c.s + back))) return false;
+      put(c.item, back);
+      break;
+    }
+    case BALL:
+      // Bóng bay theo hướng đầu xe và nảy vào rào.
+      put(BALL, 2.6, clamp(Math.sin(pointAt(c.s).yaw - c.yaw), -0.6, 0.6) * TUNE.ballSpeed);
+      break;
+    case BEE:
+      put(BEE, 2.6, 0, foeAhead(w, slot, 150));
+      break;
+    case QUAKE:
+      for (const o of w.cars) if (o.team !== c.team && Math.hypot(o.x - c.x, o.z - c.z) < TUNE.quakeRange && Math.abs(o.y - c.y) < 2) strike(w, o);
+      break;
+    case BOLT:
+      for (const o of w.cars) {
+        if (o.team === c.team || o.prog <= c.prog || guard(o)) continue;
+        o.slow = TUNE.slowTime;
+        o.safe = TUNE.slowTime;
+      }
+      break;
+  }
+  c.used = c.item;
+  c.usedAt = w.tick;
+  c.item = 0;
+  return true;
 }
 
 /** Xe đã về đích tự chạy chậm theo tim đường. */
@@ -172,15 +317,20 @@ function cruise(c: Car): void {
 
 function drive(w: World, slot: number, rank: number): void {
   const c = w.cars[slot]!;
-  const pressed = c.btn & ~c.prev;
+  const held = c.spin ? 0 : c.btn;
+  const wheel = c.spin ? 0 : c.steer;
+  const pressed = held & ~c.prev;
   if (c.hookCd) c.hookCd--;
-  if (c.wallCd) c.wallCd--;
+  if (c.spin) c.spin--;
+  if (c.safe) c.safe--;
+  if (c.shield) c.shield--;
+  if (c.slow) c.slow--;
   if (c.mini > 0) c.mini -= DT;
 
   let fx = Math.sin(c.yaw);
   let fz = Math.cos(c.yaw);
   const vf0 = c.vx * fx + c.vz * fz;
-  c.st += clamp(c.steer - c.st, -DT * TUNE.steerIn, DT * TUNE.steerIn);
+  c.st += clamp(wheel - c.st, -DT * TUNE.steerIn, DT * TUNE.steerIn);
   c.flux = Math.min(MAX_FLUX, c.flux + (1.2 + rank * 0.8) * DT);
 
   // Móc kéo.
@@ -196,20 +346,10 @@ function drive(w: World, slot: number, rank: number): void {
         c.hookL = Math.hypot(a.x - c.x, a.z - c.z);
       } else c.flux -= TUNE.hookCost;
     } else c.hookCd = 12;
-  } else if (c.hook && !(c.btn & HOOK)) release(c, c.hook === 1 && c.hookT > 0.5 ? 0.5 : 0);
+  } else if (c.hook && !(held & HOOK)) release(c, c.hook === 1 && c.hookT > 0.5 ? 0.5 : 0);
   if (c.hook) c.hookT += DT;
 
-  // Dựng gờ chắn phía sau, đổi lại bị khựng một nhịp.
-  if (pressed & WALL && !c.wallCd && c.flux >= TUNE.wallCost && c.ground) {
-    const s = wrap(c.s - 5.5);
-    if (!inGap(s)) {
-      c.flux -= TUNE.wallCost;
-      c.wallCd = 60;
-      w.walls.push({ id: w.nextWall++, s, d: clamp(c.d, -HALF_WIDTH + WALL_HALF, HALF_WIDTH - WALL_HALF), born: w.tick, slot, team: c.team });
-      c.vx *= 0.86;
-      c.vz *= 0.86;
-    }
-  }
+  if (pressed & ITEM && c.item && w.tick >= c.itemAt) use(w, slot);
 
   // Luồng gió sau xe trước.
   c.slip = 0;
@@ -221,17 +361,17 @@ function drive(w: World, slot: number, rank: number): void {
   }
   if (c.slip) c.flux = Math.min(MAX_FLUX, c.flux + 4 * DT);
 
-  c.boosting = c.btn & BOOST && c.flux > (c.boosting ? 0 : 4) && !c.done ? 1 : 0;
+  c.boosting = held & BOOST && c.flux > (c.boosting ? 0 : 4) && !c.done ? 1 : 0;
   if (c.boosting) c.flux = Math.max(0, c.flux - TUNE.boostCost * DT);
   const push = c.boosting || c.mini > 0;
-  const top = (push ? TUNE.boostTop : TUNE.top) + (c.slip ? 2.5 : 0) + Math.min(5, rank) * 0.25 + (c.hook === 2 ? 7 : 0);
+  const top = (push ? TUNE.boostTop : TUNE.top) + (c.slip ? 2.5 : 0) + Math.min(5, rank) * 0.25 + (c.hook === 2 ? 7 : 0) - (c.slow ? TUNE.slowTop : 0);
 
   // Drift.
-  if (!c.drift && c.btn & DRIFT && Math.abs(c.steer) > 0.3 && vf0 > 14 && c.ground && !c.hook) {
-    c.drift = Math.sign(c.steer);
+  if (!c.drift && held & DRIFT && Math.abs(wheel) > 0.3 && vf0 > 14 && c.ground && !c.hook) {
+    c.drift = Math.sign(wheel);
     c.driftT = 0;
   }
-  if (c.drift && (!(c.btn & DRIFT) || vf0 < 9)) {
+  if (c.drift && (!(held & DRIFT) || vf0 < 9)) {
     if (c.driftT > 0.7 && vf0 >= 9) c.mini = c.driftT > 1.5 ? 1 : 0.5;
     c.drift = 0;
   }
@@ -256,9 +396,9 @@ function drive(w: World, slot: number, rank: number): void {
   let vr = -c.vx * fz + c.vz * fx;
   if (c.ground) {
     if (push) vf += (vf < top ? TUNE.boostAccel * (1 - vf / (top * 1.15)) : -12) * DT;
-    else if (c.btn & GAS) vf += (vf < top ? TUNE.accel * (1 - (vf / top) * 0.86) : -9) * DT;
-    else if (!(c.btn & BRAKE)) vf -= clamp(vf, -1, 1) * 5 * DT;
-    if (c.btn & BRAKE) vf = vf > 0 ? Math.max(0, vf - TUNE.brake * DT) : Math.max(-TUNE.reverse, vf - 14 * DT);
+    else if (held & GAS) vf += (vf < top ? TUNE.accel * (1 - (vf / top) * 0.86) : -9) * DT;
+    else if (!(held & BRAKE)) vf -= clamp(vf, -1, 1) * 5 * DT;
+    if (held & BRAKE) vf = vf > 0 ? Math.max(0, vf - TUNE.brake * DT) : Math.max(-TUNE.reverse, vf - 14 * DT);
     const before = Math.hypot(vf, vr);
     vr *= Math.exp(-(c.drift ? TUNE.driftGrip : TUNE.grip) * DT);
     const after = Math.hypot(vf, vr);
@@ -425,7 +565,8 @@ function collide(w: World): void {
     for (let j = i + 1; j < cs.length; j++) {
       const a = cs[i]!;
       const b = cs[j]!;
-      if (a.dead || b.dead || Math.abs(a.y - b.y) > 1.5 || Math.abs(a.x - b.x) > 3 || Math.abs(a.z - b.z) > 3) continue;
+      // Xe đang quay vì trúng đòn thì cho xe khác lướt qua, không bị ủi thêm.
+      if (a.dead || b.dead || a.spin || b.spin || Math.abs(a.y - b.y) > 1.5 || Math.abs(a.x - b.x) > 3 || Math.abs(a.z - b.z) > 3) continue;
       // Mỗi xe là hai hình tròn trước và sau, khít với khung xe nhìn thấy.
       let deep = 0;
       let nx = 0;
@@ -464,24 +605,74 @@ function collide(w: World): void {
   }
 }
 
-function crash(w: World): void {
-  w.walls = w.walls.filter((b) => {
-    if (w.tick - b.born > TUNE.wallLife) return false;
-    if (w.tick - b.born < 10) return true;
-    for (const c of w.cars) {
-      if (c.team === b.team || c.dead || c.y > roadY(c.s) + 1.5) continue;
-      if (Math.abs(along(c.s, b.s)) > 1.9 || Math.abs(c.d - b.d) > WALL_HALF + 0.8) continue;
-      c.vx *= 0.3;
-      c.vz *= 0.3;
-      c.vy = 5;
-      c.ground = 0;
-      c.drift = 0;
-      release(c, 0);
-      c.bumpAt = w.tick;
-      c.bump = 14;
-      return false;
+/** Vật trên đường: bay, chặn nhau, trúng xe. */
+function things(w: World): void {
+  const gone = new Set<Thing>();
+  for (const t of w.things) {
+    if (w.tick - t.born > LIFE[t.kind]!) gone.add(t);
+    if (t.kind !== BALL && t.kind !== BEE) continue;
+    if (t.kind === BALL) {
+      t.s = wrap(t.s + TUNE.ballSpeed * DT);
+      t.d += t.v * DT;
+      const edge = HALF_WIDTH - 0.9;
+      if (Math.abs(t.d) > edge) {
+        t.d = clamp(t.d, -edge, edge);
+        t.v = -t.v;
+      }
+    } else {
+      t.s = wrap(t.s + TUNE.beeSpeed * DT);
+      const o = w.cars[t.aim];
+      if (o && !o.dead && along(o.s, t.s) > 0) t.d += clamp(o.d - t.d, -TUNE.beeTurn * DT, TUNE.beeTurn * DT);
     }
-    return true;
+    // Gờ chắn và vũng nhớt của đội khác cản được đồ bắn tới.
+    for (const q of w.things) {
+      if (gone.has(q) || q.team === t.team || (q.kind !== WALL && q.kind !== TRAP)) continue;
+      if (Math.abs(along(q.s, t.s)) > 1.4 || Math.abs(q.d - t.d) > (q.kind === WALL ? WALL_HALF + 0.4 : 1.4)) continue;
+      gone.add(t);
+      if (q.kind === TRAP) gone.add(q);
+    }
+  }
+  for (const t of w.things) {
+    if (gone.has(t) || (t.kind === WALL && w.tick - t.born < 10)) continue;
+    const wide = t.kind === WALL ? WALL_HALF + 0.8 : 1.75;
+    for (const c of w.cars) {
+      if (c.team === t.team || c.dead || c.done || c.y > roadY(c.s) + 1.5) continue;
+      if (Math.abs(along(c.s, t.s)) > 1.9 || Math.abs(c.d - t.d) > wide) continue;
+      strike(w, c);
+      gone.add(t);
+      break;
+    }
+  }
+  if (gone.size) w.things = w.things.filter((t) => !gone.has(t));
+}
+
+/** Số giả ngẫu nhiên 0..1; máy chủ và máy người chơi phải ra cùng một số. */
+const roll = (a: number, b: number): number => {
+  const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+};
+function pick(w: World, slot: number, rank: number, lead: number): number {
+  const c = w.cars[slot]!;
+  if (!w.cars.some((o) => o.team !== c.team && !retired(o))) return TURBO;
+  const back = 0.5 * (rank / (w.cars.length - 1)) + 0.5 * Math.min(1, (lead - c.prog) / 150);
+  const odds = Object.entries(ODDS).map(([id, [a, b]]) => [Number(id), a + (b - a) * back] as const);
+  let left = roll(w.tick, slot + 1) * odds.reduce((n, o) => n + o[1], 0);
+  for (const [id, n] of odds) if ((left -= n) < 0) return id;
+  return BALL;
+}
+function crates(w: World, rank: number[]): void {
+  const lead = Math.max(...w.cars.map((c) => c.prog));
+  CRATES.forEach((q, i) => {
+    if (w.tick < w.crates[i]!) return;
+    const slot = w.cars.findIndex((c) => !c.dead && !c.done && Math.abs(along(c.s, q.s)) < 1.7 && Math.abs(c.d - q.d) < 1.6 && c.y < roadY(c.s) + 2);
+    if (slot < 0) return;
+    w.crates[i] = w.tick + TUNE.crateRest;
+    const c = w.cars[slot]!;
+    if (c.item) c.flux = Math.min(MAX_FLUX, c.flux + 10);
+    else {
+      c.item = pick(w, slot, rank[slot]!, lead);
+      c.itemAt = w.tick + TUNE.roll;
+    }
   });
 }
 
@@ -497,5 +688,6 @@ export function step(w: World): void {
     c.prev = c.btn;
   });
   collide(w);
-  crash(w);
+  things(w);
+  crates(w, rank);
 }

@@ -111,6 +111,29 @@ export class Sound {
     this.tone(95, 38, 0.4, 0.5 * k, 'triangle');
     this.hiss(260, 120, 0.4, 0.6 * k);
   }
+  pickup(): void {
+    [660, 880, 1175].forEach((f, i) => this.tone(f, f, 0.09, 0.2, 'square', i * 0.06));
+  }
+  shield(): void {
+    this.tone(420, 1400, 0.3, 0.25);
+  }
+  drop(): void {
+    this.tone(520, 130, 0.22, 0.3);
+  }
+  shot(k: number): void {
+    if (k > 0) this.tone(760, 210, 0.16, 0.35 * k, 'square');
+  }
+  thunder(): void {
+    this.tone(120, 34, 0.8, 0.5, 'sawtooth');
+    this.hiss(3200, 160, 0.7, 0.7);
+  }
+  spin(k: number): void {
+    if (k > 0) [900, 700, 540, 400].forEach((f, i) => this.tone(f, f * 0.7, 0.12, 0.25 * k, 'triangle', i * 0.1));
+  }
+  alarm(): void {
+    this.tone(980, 980, 0.07, 0.18, 'square');
+    this.tone(980, 980, 0.07, 0.18, 'square', 0.12);
+  }
   splash(): void {
     this.hiss(500, 2600, 0.5, 0.6);
   }

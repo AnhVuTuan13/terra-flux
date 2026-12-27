@@ -32,6 +32,8 @@ const PLAN: (Seg | null)[] = [
   arc(44, 45),
   null,
   arc(27, 135, true),
+  // Hàng xuất phát dài gần 40 m phải nằm trọn trên đường thẳng.
+  line(42),
 ];
 
 function walk(segs: Seg[]): [number, number] {
@@ -86,14 +88,14 @@ export const along = (a: number, b: number): number => {
 
 const hills: [number, number][] = [
   [0, 0],
-  [0.14, 0],
-  [0.24, 5],
-  [0.36, 7],
-  [0.46, 6],
-  [0.6, 6],
-  [0.68, 2.5],
-  [0.8, 4],
-  [0.92, 0],
+  [0.1, 0],
+  [0.2, 5],
+  [0.32, 7],
+  [0.42, 6],
+  [0.56, 6],
+  [0.64, 2.5],
+  [0.76, 4],
+  [0.88, 0],
   [1, 0],
 ];
 function hill(s: number): number {
@@ -159,6 +161,9 @@ const samples: Sample[] = [];
   const m = pointAt(GAP.mid);
   ANCHORS.push({ x: m.x, y: hill(GAP.mid) + 12, z: m.z, kind: 'sky', from: GAP.from - 24, to: GAP.to + 1, r: 0 });
 }
+
+/** Các hàng hộp quà: vị trí theo tỉ lệ vòng, mỗi hàng năm hộp trải ngang đường. */
+export const CRATES: { s: number; d: number }[] = [0.095, 0.274, 0.469, 0.81].flatMap((u) => [-5, -2.5, 0, 2.5, 5].map((d) => ({ s: u * LENGTH, d })));
 
 export interface Point {
   x: number;

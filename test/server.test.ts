@@ -57,7 +57,7 @@ it('đủ 8 người vào phòng, đổi kiểu, đua; người thứ 9 và ngư
   const code = host.room!.code;
   const all = [host];
   for (let i = 1; i < 8; i++) all.push(await join(`K${i}`, code));
-  await until(() => all.every((c) => c.room!.seats.every((s) => !s.bot)));
+  await until(() => all.every((c) => c.room!.seats.every((s) => s.kind === 'man')));
   expect(new Set(all.map((c) => c.room!.you)).size).toBe(8);
   expect((await join('Thừa', code)).err).toContain('đủ người');
 
@@ -78,9 +78,9 @@ it('đủ 8 người vào phòng, đổi kiểu, đua; người thứ 9 và ngư
   expect(host.world!.k - t).toBeGreaterThan(54);
   expect(host.world!.k - t).toBeLessThan(66);
   expect(host.bytes - b).toBeLessThan(90_000);
-  // Chủ phòng rời đi: người kế làm chủ, xe cũ thành xe máy.
+  // Chủ phòng rời đi: người kế làm chủ, xe cũ biến khỏi đường.
   host.ws.close();
-  await until(() => all[1]!.room!.seats[0]!.bot);
+  await until(() => all[1]!.room!.seats[0]!.kind === 'none');
   expect(all[1]!.room!.host).toBe(all[1]!.room!.you);
   all.forEach((c) => c.ws.close());
 });
@@ -91,7 +91,7 @@ it('chọn chỗ trống được, chỗ có người thì không', async () => 
   b.say({ t: 'seat', slot: 0 });
   b.say({ t: 'seat', slot: 5 });
   await until(() => b.room!.you === 5);
-  await until(() => a.room!.seats[1]!.bot);
+  await until(() => a.room!.seats[1]!.kind === 'none');
   expect(a.room!.seats[0]!.name).toBe('A');
   b.ws.close();
   a.ws.close();
@@ -99,19 +99,39 @@ it('chọn chỗ trống được, chỗ có người thì không', async () => 
 
 it('tin sai kiểu không làm hỏng máy chủ', async () => {
   const a = await join('A');
-  for (const raw of ['{', 'null', '[]', '{"t":"i","q":-1,"b":99,"s":9}', '{"t":"mode","mode":"toString"}', '{"t":"seat","slot":1.5}']) a.ws.send(raw);
+  for (const raw of ['{', 'null', '[]', '{"t":"i","q":-1,"b":99,"s":9}', '{"t":"mode","mode":"toString"}', '{"t":"seat","slot":1.5}', '{"t":"bot","slot":9,"on":true}', '{"t":"bot","slot":1}']) a.ws.send(raw);
   a.say({ t: 'mode', mode: 'duo' });
   await until(() => a.room!.mode === 'duo');
   expect((await join('B', 'ZZZZ')).err).toContain('Không có phòng');
   a.ws.close();
 });
 
+it('không thêm máy thì chỉ có người đua; thêm và bỏ máy theo ý chủ phòng', async () => {
+  const a = await join('A');
+  const b = await join('B', a.room!.code);
+  expect(a.room!.seats.filter((s) => s.kind === 'bot')).toHaveLength(0);
+  b.say({ t: 'seat', slot: 6 });
+  await until(() => b.room!.you === 6);
+  a.say({ t: 'bot', slot: 3, on: true });
+  a.say({ t: 'bot', slot: 4, on: true });
+  a.say({ t: 'bot', slot: 6, on: true }); // có người ngồi
+  a.say({ t: 'bot', slot: 4, on: false });
+  a.say({ t: 'start' });
+  b.say({ t: 'bot', slot: 5, on: true }); // không phải chủ phòng
+  await until(() => !!a.world && !!b.world);
+  expect(a.room!.seats.map((s) => [s.kind, s.slot])).toEqual([['man', 0], ['bot', 3], ['man', 6]]);
+  expect(a.world!.c).toHaveLength(3);
+  expect(b.room!.you).toBe(2);
+  a.ws.close();
+  b.ws.close();
+});
+
 it('đua ngay một mình thì vào trận luôn', async () => {
   const a = new Client();
   await a.open();
-  a.say({ t: 'hello', name: 'A', driver: 'ech', practice: true });
+  a.say({ t: 'hello', name: 'A', driver: 'ech', practice: true, bots: 3 });
   await until(() => !!a.world);
-  expect(a.world!.c).toHaveLength(8);
+  expect(a.world!.c).toHaveLength(4);
   expect(a.room!.race).toBe(1);
   a.ws.close();
 });

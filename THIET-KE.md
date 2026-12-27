@@ -3,7 +3,9 @@
 - Đua xe đối kháng 3D trên web, chơi qua mạng. Không dùng chủ đề thần thoại Việt.
 - Hình ảnh: hoạt hình ngộ nghĩnh, chất nhựa đồ chơi, màu tươi. Mọi mô hình dựng bằng mã.
 - Xe: khung ống nhỏ bốn bánh. Người lái: ếch, cáo, tê tê, cá nóc.
-- Tối đa **8 người** mỗi trận. Chỗ trống do máy lái.
+- Tối đa **8 người** mỗi trận. Máy là tùy chọn: chủ phòng thêm hoặc bỏ máy ở từng chỗ; không có máy, đua một mình hay hai người đều được.
+- Xe luôn tự chạy tới, chỉ cần phanh. Phím lái một tay, phím chiêu một tay.
+- Đồ nhặt từ hộp quà trên đường, giống các game đua thú; cân bằng theo vị trí đang đua.
 
 | Kiểu | Chia | Số xe |
 |---|---|---|
@@ -16,7 +18,7 @@
 
 Câu hỏi cần trả lời: **lái, drift và cướp đà bằng móc kéo có vui không?**
 
-- Có: 1 đường đua, 3 vòng, drift nạp Flux, tăng tốc, móc kéo, dựng gờ chắn.
+- Có: 1 đường đua, 3 vòng, drift nạp Flux, tăng tốc, móc kéo, tám món đồ.
 - Để sau: ba dạng xe, đảo trọng lực, các chế độ chơi khác.
 - Giữ nếu: người mới tự drift và dùng móc trong 30 giây đầu, đua xong muốn đua lại.
 - Bỏ hoặc chỉnh lại nếu: phải giải thích mới thấy vui.

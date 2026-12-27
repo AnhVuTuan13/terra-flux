@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { DRIVER_IDS, MODES, teamOf, teamScores, type DriverId, type Mode } from '../../shared/net.ts';
-import { DT, GAS, hookTarget, LAPS, order, speedOf, TUNE, type World } from '../../shared/sim.ts';
+import { DRIVER_IDS, MODES, teamScores, type DriverId, type Mode } from '../../shared/net.ts';
+import { BEE, DT, GAS, hookTarget, LAPS, order, retired, speedOf, WALL, type World } from '../../shared/sim.ts';
 import { ANCHORS, along, GAP, inGap, LENGTH, pointAt } from '../../shared/track.ts';
 import { Sound } from './audio.ts';
 import { DRIVERS } from './drivers.ts';
 import { Input } from './input.ts';
+import { ITEMS } from './items.ts';
 import { Kart } from './kart.ts';
 import { Link } from './link.ts';
 import { colorOf, RaceView, TEAM_COLORS } from './race.ts';
@@ -90,14 +91,28 @@ function go(to: Screen): void {
 const pauseBox = $<HTMLDialogElement>('menu2');
 const note = (m: string): void => void ($('note').textContent = m);
 
-function enter(extra: { join?: string; practice?: boolean }): void {
+// Số máy đua cùng khi chơi một mình: 0 đến 7, người chơi tự chọn.
+let bots = Number(localStorage.getItem('tf-bots') ?? 3);
+if (!Number.isInteger(bots) || bots < 0 || bots > 7) bots = 3;
+function setBots(n: number): void {
+  bots = n;
+  localStorage.setItem('tf-bots', String(n));
+  $('botn').textContent = n ? `${n} máy` : 'không có máy';
+  $<HTMLButtonElement>('less').disabled = n === 0;
+  $<HTMLButtonElement>('more').disabled = n === 7;
+}
+$('less').onclick = () => setBots(bots - 1);
+$('more').onclick = () => setBots(bots + 1);
+setBots(bots);
+
+function enter(extra: { join?: string; practice?: boolean; bots?: number }): void {
   sound.wake();
   note('');
   const name = nameBox.value.trim();
   localStorage.setItem('tf-name', name);
   link.open({ t: 'hello', name: name || 'Tay đua', driver, ...extra });
 }
-$('solo').onclick = () => enter({ practice: true });
+$('solo').onclick = () => enter({ practice: true, bots });
 $('create').onclick = () => enter({});
 $<HTMLFormElement>('join').onsubmit = (e) => {
   e.preventDefault();
@@ -169,9 +184,13 @@ link.onRoom = () => {
   }
   if (document.body.dataset.screen !== 'lobby') go('lobby');
   const host = r.you === r.host;
-  const people = r.seats.filter((s) => !s.bot).length;
+  const people = r.seats.filter((s) => s.kind === 'man').length;
+  const machines = r.seats.filter((s) => s.kind === 'bot').length;
+  const spare = r.seats.length - people - machines;
   $('lcode').textContent = r.code;
-  $('lhint').textContent = `${people} người trong phòng. Gửi mã cho bạn bè để cùng vào; chỗ trống do máy lái. ${host ? '' : 'Đợi chủ phòng bắt đầu.'}`;
+  $('lhint').textContent = `${people} người${machines ? `, ${machines} máy` : ', không có máy'}. Gửi mã cho bạn bè để cùng vào; chỗ trống thì bỏ trống. ${host ? '' : 'Đợi chủ phòng bắt đầu.'}`;
+  $('fill').hidden = !host || !spare;
+  $('clear').hidden = !host || !machines;
   for (const b of $('modes').children as HTMLCollectionOf<HTMLButtonElement>) {
     b.setAttribute('aria-pressed', String(b.dataset.m === r.mode));
     b.disabled = !host || people > MODES[b.dataset.m as Mode].cars;
@@ -179,7 +198,7 @@ link.onRoom = () => {
   $('start').hidden = !host;
   const teams = new Map<number, HTMLElement>();
   r.seats.forEach((s, i) => {
-    const t = teamOf(r.mode, i);
+    const t = s.team;
     const key = r.mode === 'solo' ? i % 2 : t;
     let box = teams.get(key);
     if (!box) {
@@ -190,17 +209,35 @@ link.onRoom = () => {
     }
     const b = document.createElement('button');
     b.className = `seat${i === r.you ? ' me' : ''}`;
-    b.style.setProperty('--t', css(colorOf(r, i, t)));
+    b.style.setProperty('--t', css(colorOf(r, i)));
     const dot = document.createElement('i');
     const who = document.createElement('small');
-    who.textContent = i === r.you ? 'bạn' : s.bot ? 'trống, bấm để ngồi' : DRIVERS[s.driver].name;
-    b.append(dot, s.bot ? 'Máy' : s.name, who);
-    b.disabled = !s.bot;
+    who.textContent = i === r.you ? 'bạn' : s.kind === 'none' ? 'bấm để ngồi' : DRIVERS[s.driver].name;
+    b.append(dot, s.kind === 'none' ? 'Trống' : s.kind === 'bot' ? `Máy ${s.name}` : s.name, who);
+    b.disabled = s.kind !== 'none';
+    b.classList.toggle('free', s.kind === 'none');
     b.onclick = () => link.say({ t: 'seat', slot: i });
-    box.append(b);
+    const line = document.createElement('div');
+    line.className = 'line';
+    line.append(b);
+    if (host && s.kind !== 'man') {
+      const on = s.kind === 'none';
+      const x = document.createElement('button');
+      x.textContent = on ? '+ Máy' : 'Bỏ';
+      x.setAttribute('aria-label', `${on ? 'Thêm máy' : 'Bỏ máy'} ở chỗ ${i + 1}`);
+      x.onclick = () => link.say({ t: 'bot', slot: i, on });
+      line.append(x);
+    }
+    box.append(line);
   });
   $('seats').replaceChildren(...teams.values());
 };
+
+for (const [id, on] of [['fill', true], ['clear', false]] as const) {
+  $(id).onclick = () => link.room?.seats.forEach((s, slot) => {
+    if (s.kind === (on ? 'none' : 'bot')) link.say({ t: 'bot', slot, on });
+  });
+}
 
 // ---------- Bản đồ nhỏ ----------
 const map = $<HTMLCanvasElement>('map').getContext('2d')!;
@@ -228,11 +265,11 @@ function drawMap(w: World, me: number): void {
     }
     map.stroke();
   }
-  const dots = w.cars.map((c, i) => ({ c, i })).sort((a, b) => Number(a.i === me) - Number(b.i === me));
+  const dots = w.cars.map((c, i) => ({ c, i })).filter((q) => !retired(q.c)).sort((a, b) => Number(a.i === me) - Number(b.i === me));
   for (const { c, i } of dots) {
     map.beginPath();
     map.arc(px(c.x), pz(c.z), i === me ? 10 : 7, 0, 7);
-    map.fillStyle = css(colorOf(link.room!, i, c.team));
+    map.fillStyle = css(colorOf(link.room!, i));
     map.fill();
     map.lineWidth = 3;
     map.strokeStyle = i === me ? '#17212e' : '#17324a';
@@ -258,7 +295,8 @@ function hud(w: World, me: number): void {
   $('rank').children[0]!.textContent = String(o.indexOf(me) + 1);
   $('rank').children[1]!.textContent = `/${w.cars.length}`;
   const lap = Math.min(LAPS, Math.max(1, Math.floor(c.prog / LENGTH) + 1));
-  $('lap').textContent = `Vòng ${lap}/${LAPS}`;
+  $('lap').textContent = `Vòng ${lap}/${LAPS} · ${time(Math.max(0, (c.done || w.tick) - w.go)).slice(0, -1)}`;
+  $('rank').hidden = w.cars.length < 2;
   if (lap > lastLap && lastLap) {
     sound.lap();
     say(lap === LAPS ? 'Vòng cuối!' : `Vòng ${lap}`);
@@ -276,12 +314,16 @@ function hud(w: World, me: number): void {
 
   const t = c.hook || w.tick < w.go ? null : hookTarget(w, me);
   const toGap = along(GAP.from, c.s);
-  const touch = !$('pad').hidden;
+  const [boostKey, itemKey, hookKey] = $('pad').hidden ? (input.arrows ? ['C', 'X', 'Z'] : ['J', 'K', 'L']) : ['Tốc', 'nút đồ', 'Móc'];
+  skill('boost', boostKey!, c.flux > 4 ? 1 : 0, c.boosting > 0);
+  skill('hook', hookKey!, t ? 1 : 0, c.hook > 0);
+  itemSlot(w, me, itemKey!);
   let hint = '';
   if (c.done) hint = '';
-  else if (t) hint = `${touch ? 'Móc' : 'E'}: ${t.hook === 1 ? (ANCHORS[t.id]!.kind === 'sky' ? 'móc bóng bay qua vực' : 'móc bóng ôm cua') : 'cướp đà xe trước'}`;
+  else if (t) hint = `Giữ ${hookKey}: ${t.hook === 1 ? (ANCHORS[t.id]!.kind === 'sky' ? 'móc bóng bay qua vực' : 'móc bóng ôm cua') : 'cướp đà xe trước'}`;
   else if (c.hook === 1) hint = 'Giữ để đu';
-  else if (c.flux >= TUNE.wallCost && c.flux > 60) hint = `${touch ? 'Tốc' : 'Shift'}: tăng tốc, ${touch ? 'Gờ' : 'Q'}: dựng gờ chắn`;
+  else if (c.item && w.tick >= c.itemAt) hint = `${itemKey}: ${ITEMS[c.item]!.name}, ${ITEMS[c.item]!.tip}`;
+  else if (c.flux > 70 && !c.boosting) hint = `Giữ ${boostKey}: tăng tốc`;
   $('hint').textContent = hint;
 
   let text = '';
@@ -291,7 +333,9 @@ function hud(w: World, me: number): void {
   if (performance.now() < flash.until) ({ text, bad } = flash);
   else if (away && !c.done) [text, bad] = ['Sai chiều!', true];
   else if (w.cars.some((q) => q.hook === 2 && q.hookId === me && q.team !== c.team)) [text, bad] = ['Bạn đang bị móc!', true];
-  else if (danger !== null) [text, bad] = [`Gờ chắn phía trước ${Math.round(danger)} m`, true];
+  else if (w.things.some((q) => q.kind === BEE && q.aim === me && along(c.s, q.s) > 0)) [text, bad] = ['Ong đang đuổi! Tăng tốc hoặc bật khiên', true];
+  else if (c.slow) [text, bad] = ['Trúng sấm, xe chạy chậm', true];
+  else if (danger) [text, bad] = [`${danger.kind === WALL ? 'Gờ chắn' : 'Vũng nhớt'} phía trước ${Math.round(danger.far)} m`, true];
   else if (toGap > 0 && toGap < 80 && !c.hook) text = 'Vực phía trước: tăng tốc hoặc móc bóng';
   $('msg').textContent = text;
   $('msg').classList.toggle('bad', bad);
@@ -302,11 +346,34 @@ function hud(w: World, me: number): void {
   drawMap(w, me);
 }
 
+/** Ô chiêu cạnh thanh Flux: phím, sẵn sàng hay chưa, đang dùng. */
+function skill(id: string, key: string, ready: number, on: boolean): void {
+  const e = $(`k-${id}`);
+  const b = e.querySelector('b')!;
+  if (b.textContent !== key) b.textContent = key;
+  e.classList.toggle('ready', ready > 0);
+  e.classList.toggle('on', on);
+}
+let slotKey = '';
+function itemSlot(w: World, me: number, key: string): void {
+  const c = w.cars[me]!;
+  const rolling = c.item > 0 && w.tick < c.itemAt;
+  skill('item', key, c.item && !rolling ? 1 : 0, false);
+  // Lúc vừa nhặt thì các món chạy vòng rồi mới dừng ở món nhận được.
+  const show = rolling ? 1 + (Math.floor(w.tick / 4) % 8) : c.item;
+  const now = `${show}|${rolling}`;
+  if (now === slotKey) return;
+  slotKey = now;
+  const look = ITEMS[show];
+  for (const e of [$('k-item').querySelector('span')!, $('pad-item')]) e.innerHTML = look?.svg ?? 'Đồ';
+  $('k-item').querySelector('small')!.textContent = rolling ? '…' : (look?.name ?? 'chưa có đồ');
+}
+
 function row(i: number, head: string, me: number, tail = ''): HTMLLIElement {
   const li = document.createElement('li');
   const room = link.room!;
   li.className = i === me ? 'me' : '';
-  li.style.setProperty('--t', css(colorOf(room, i, teamOf(room.mode, i))));
+  li.style.setProperty('--t', css(colorOf(room, i)));
   const b = document.createElement('b');
   b.textContent = head;
   li.append(b, document.createElement('i'), room.seats[i]!.name);
@@ -339,8 +406,9 @@ function results(w: World, me: number): void {
   const solo = room.mode === 'solo';
   const sums = solo ? [] : teamScores(o, teams);
   const place = o.indexOf(me) + 1;
-  const all = w.cars.every((q) => q.done);
-  $('etitle').textContent = solo ? (place === 1 ? 'Bạn thắng!' : `Bạn về thứ ${place}`) : all ? (sums[0]!.team === c.team ? 'Đội bạn thắng!' : 'Đội bạn thua') : `Bạn về thứ ${place}`;
+  const all = w.cars.every((q) => q.done || retired(q));
+  const alone = w.cars.length < 2;
+  $('etitle').textContent = alone ? `Về đích sau ${time(c.done - w.go)}` : solo ? (place === 1 ? 'Bạn thắng!' : `Bạn về thứ ${place}`) : all ? (sums[0]!.team === c.team ? 'Đội bạn thắng!' : 'Đội bạn thua') : `Bạn về thứ ${place}`;
   $('eteams').replaceChildren(
     ...sums.map((s) => {
       const d = document.createElement('div');
@@ -351,9 +419,9 @@ function results(w: World, me: number): void {
       return d;
     }),
   );
-  $('elist').replaceChildren(...o.map((i, r) => row(i, `${r + 1}`, me, w.cars[i]!.done ? time(w.cars[i]!.done - w.go) : 'đang chạy')));
+  $('elist').replaceChildren(...o.map((i, r) => row(i, `${r + 1}`, me, w.cars[i]!.done ? time(w.cars[i]!.done - w.go) : retired(w.cars[i]!) ? 'bỏ cuộc' : 'đang chạy')));
   const host = room.you === room.host;
-  const people = room.seats.every((s, i) => s.bot || w.cars[i]!.done);
+  const people = room.seats.every((s, i) => s.kind !== 'man' || w.cars[i]!.done);
   $('again').hidden = !host;
   $('tolobby').hidden = !host || !room.code;
   $<HTMLButtonElement>('again').disabled = $<HTMLButtonElement>('tolobby').disabled = !people;
@@ -396,6 +464,7 @@ renderer.setAnimationLoop((now) => {
     const c = live.cars[me]!;
     sound.drive(speedOf(c), !!(c.btn & GAS), c.boosting > 0 || c.mini > 0, c.drift !== 0 && c.ground > 0, !c.dead);
     hud(live, me);
+    $('flash').style.opacity = String(view.flash * 0.55);
     results(live, me);
     netFrames++;
     if (now - netAt > 500) {

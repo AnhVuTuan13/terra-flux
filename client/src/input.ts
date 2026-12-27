@@ -1,15 +1,23 @@
-import { BOOST, BRAKE, DRIFT, GAS, HOOK, WALL } from '../../shared/sim.ts';
+import { BOOST, BRAKE, DRIFT, GAS, HOOK, ITEM } from '../../shared/sim.ts';
 
+/**
+ * Xe luôn tự chạy tới. Một tay lái, một tay dùng chiêu; hai kiểu đặt tay dùng được cùng lúc:
+ * lái A D + chiêu J K L, hoặc lái mũi tên + chiêu C X Z.
+ */
 const KEYS: Record<string, number> = {
-  ArrowUp: GAS, KeyW: GAS, ArrowDown: BRAKE, KeyS: BRAKE,
-  Space: DRIFT, ShiftLeft: BOOST, ShiftRight: BOOST, KeyE: HOOK, KeyJ: HOOK, KeyQ: WALL, KeyK: WALL,
+  ShiftLeft: BRAKE, ShiftRight: BRAKE, KeyS: BRAKE, ArrowDown: BRAKE, Space: DRIFT,
+  KeyJ: BOOST, KeyK: ITEM, KeyL: HOOK,
+  KeyC: BOOST, KeyX: ITEM, KeyZ: HOOK,
 };
+const IDLE = ['KeyW', 'ArrowUp'];
 const LEFT = ['ArrowLeft', 'KeyA'];
 const RIGHT = ['ArrowRight', 'KeyD'];
 
 /** Gộp bàn phím, tay cầm và phím ảo thành cùng một bộ nút. */
 export class Input {
   onPause: () => void = () => {};
+  /** Đang lái bằng mũi tên thì chỉ dẫn phím chiêu bên tay trái. */
+  arrows = false;
   private readonly down = new Set<string>();
   private touchBtn = 0;
   private touchSteer = 0;
@@ -21,7 +29,8 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       if (e.code === 'Escape' && !e.repeat) this.onPause();
-      if (e.code in KEYS || LEFT.includes(e.code) || RIGHT.includes(e.code)) {
+      if (LEFT.includes(e.code) || RIGHT.includes(e.code)) this.arrows = e.code.startsWith('Arrow');
+      if (e.code in KEYS || LEFT.includes(e.code) || RIGHT.includes(e.code) || IDLE.includes(e.code)) {
         this.down.add(e.code);
         // Phím cách và mũi tên không được bấm nút hay cuộn trang khi đang đua.
         if (document.body.dataset.screen === 'race') e.preventDefault();
@@ -80,23 +89,22 @@ export class Input {
     let steer = this.touchSteer;
     for (const k of this.down) btn |= KEYS[k] ?? 0;
     steer += Number(RIGHT.some((k) => this.down.has(k))) - Number(LEFT.some((k) => this.down.has(k)));
-    // Phím ảo tự ga, trừ khi đang phanh.
-    if (!this.pad.hidden && !(btn & BRAKE)) btn |= GAS;
     for (const g of navigator.getGamepads?.() ?? []) {
       if (!g || g.mapping !== 'standard') continue;
       const on = (i: number): boolean => (g.buttons[i]?.value ?? 0) > 0.3;
       const x = g.axes[0] ?? 0;
       if (Math.abs(x) > 0.15) steer += (Math.sign(x) * (Math.abs(x) - 0.15)) / 0.85;
       steer += Number(on(15)) - Number(on(14));
-      if (on(7) || on(0)) btn |= GAS;
-      if (on(6) || on(1)) btn |= BRAKE;
-      if (on(5)) btn |= DRIFT;
-      if (on(2)) btn |= BOOST;
-      if (on(4)) btn |= HOOK;
-      if (on(3)) btn |= WALL;
+      // Tay trái: LT phanh, LB drift. Tay phải: chiêu.
+      if (on(6)) btn |= BRAKE;
+      if (on(4)) btn |= DRIFT;
+      if (on(7) || on(0)) btn |= BOOST;
+      if (on(5) || on(2)) btn |= ITEM;
+      if (on(1) || on(3)) btn |= HOOK;
       if (on(9) && !this.padStart) this.onPause();
       this.padStart = on(9);
     }
+    if (!(btn & BRAKE)) btn |= GAS;
     return { btn, steer: Math.round(Math.max(-1, Math.min(1, steer)) * 100) / 100 };
   }
 }

@@ -1,4 +1,4 @@
-import type { Car, Wall, World } from './sim.ts';
+import type { Car, Thing, World } from './sim.ts';
 
 export const MAX_CARS = 8;
 export type Mode = 'solo' | 'duo' | 'trio' | 'quad';
@@ -17,13 +17,18 @@ export type DriverId = (typeof DRIVER_IDS)[number];
 export interface Seat {
   name: string;
   driver: DriverId;
-  bot: boolean;
+  /** none: chỗ trống; trong trận là người đã rời đi. */
+  kind: 'man' | 'bot' | 'none';
+  team: number;
+  /** Số thứ tự chỗ ngồi, quyết định màu khi đua đơn. */
+  slot: number;
 }
 export interface RoomInfo {
   code: string;
   mode: Mode;
+  /** Phòng chờ: mọi chỗ ngồi. Trong trận: chỉ các xe đang đua, cùng thứ tự với xe trong World. */
   seats: Seat[];
-  /** Chỗ của người nhận tin. */
+  /** Vị trí của người nhận tin trong seats. */
   you: number;
   host: number;
   racing: boolean;
@@ -32,9 +37,10 @@ export interface RoomInfo {
 }
 
 export type ClientMsg =
-  | { t: 'hello'; name: string; driver: DriverId; join?: string; practice?: boolean }
+  | { t: 'hello'; name: string; driver: DriverId; join?: string; practice?: boolean; bots?: number }
   | { t: 'mode'; mode: Mode }
   | { t: 'seat'; slot: number }
+  | { t: 'bot'; slot: number; on: boolean }
   | { t: 'start' }
   | { t: 'lobby' }
   | { t: 'leave' }
@@ -49,9 +55,10 @@ export type ServerMsg =
 
 const CAR_KEYS = [
   'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'yawV', 's', 'd', 'prog', 'flux', 'steer', 'btn', 'prev', 'st', 'drift', 'driftT', 'mini',
-  'hook', 'hookId', 'hookL', 'hookT', 'hookCd', 'wallCd', 'bumpAt', 'bump', 'dead', 'ground', 'done', 'slip', 'boosting', 'team',
+  'hook', 'hookId', 'hookL', 'hookT', 'hookCd',
+  'item', 'itemAt', 'used', 'usedAt', 'spin', 'safe', 'shield', 'slow', 'bumpAt', 'bump', 'dead', 'ground', 'done', 'slip', 'boosting', 'team',
 ] as const satisfies readonly (keyof Car)[];
-const WALL_KEYS = ['id', 's', 'd', 'born', 'slot', 'team'] as const satisfies readonly (keyof Wall)[];
+const THING_KEYS = ['id', 'kind', 's', 'd', 'v', 'aim', 'born', 'slot', 'team'] as const satisfies readonly (keyof Thing)[];
 
 export interface Packed {
   k: number;
@@ -59,22 +66,25 @@ export interface Packed {
   n: number;
   c: number[][];
   b: number[][];
+  q: number[];
 }
 const round = (v: number): number => Math.round(v * 1000) / 1000;
 export const pack = (w: World): Packed => ({
   k: w.tick,
   g: w.go,
-  n: w.nextWall,
+  n: w.next,
   c: w.cars.map((c) => CAR_KEYS.map((k) => round(c[k]))),
-  b: w.walls.map((b) => WALL_KEYS.map((k) => round(b[k]))),
+  b: w.things.map((b) => THING_KEYS.map((k) => round(b[k]))),
+  q: w.crates,
 });
 const read = <T>(keys: readonly (keyof T)[], v: number[]): T => Object.fromEntries(keys.map((k, i) => [k, v[i]])) as T;
 export const unpack = (p: Packed): World => ({
   tick: p.k,
   go: p.g,
-  nextWall: p.n,
+  next: p.n,
   cars: p.c.map((v) => read<Car>(CAR_KEYS, v)),
-  walls: p.b.map((v) => read<Wall>(WALL_KEYS, v)),
+  things: p.b.map((v) => read<Thing>(THING_KEYS, v)),
+  crates: p.q,
 });
 
 const PLACE_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];

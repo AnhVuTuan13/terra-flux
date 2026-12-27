@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { think } from '../shared/bot.ts';
 import { MODES, pack, teamOf, teamScores, unpack, type Mode } from '../shared/net.ts';
-import { BOOST, createWorld, DRIFT, GAS, HOOK, LAPS, order, speedOf, step, WALL, type World } from '../shared/sim.ts';
-import { ANCHORS, along, GAP, HALF_WIDTH, LENGTH, locate, pointAt } from '../shared/track.ts';
+import { BALL, BEE, BOLT, BOOST, BRAKE, createWorld, DRIFT, GAS, HOOK, ITEM, LAPS, order, QUAKE, retire, SHIELD, speedOf, step, TRAP, TUNE, TURBO, WALL, type World } from '../shared/sim.ts';
+import { ANCHORS, along, CRATES, GAP, inGap, HALF_WIDTH, LENGTH, locate, pointAt } from '../shared/track.ts';
 
 /** Một thế giới đã xuất phát, xe 0 đặt tại (s, d) chạy dọc đường với tốc độ v. */
 function at(s: number, v: number, teams = [0], d = 0): World {
@@ -44,7 +44,8 @@ describe('đường đua', () => {
       for (const d of [-6, 0, 6]) {
         const p = pointAt(s, d);
         const r = locate(p.x, p.z, s + 3);
-        expect(Math.abs(along(r.s, s))).toBeLessThan(0.15);
+        // Chỗ nối thẳng với cua: mẫu cách 2 m nên lệch tối đa 1 m × 6 / 25.
+        expect(Math.abs(along(r.s, s))).toBeLessThan(0.25);
         expect(Math.abs(r.d - d)).toBeLessThan(0.1);
       }
     }
@@ -52,6 +53,15 @@ describe('đường đua', () => {
 });
 
 describe('lái xe', () => {
+  it('xuất phát không bẻ lái thì mọi xe chạy thẳng, không chạm rào', () => {
+    const w = createWorld([0, 1, 2, 3, 4, 5, 6, 7]);
+    w.go = 0;
+    for (let i = 0; i < 240; i++) {
+      for (const c of w.cars) c.btn = GAS;
+      step(w);
+    }
+    for (const c of w.cars) expect(Math.abs(Math.abs(c.d) - 3.2)).toBeLessThan(0.5);
+  });
   it('bẻ phải thì xe lệch phải', () => {
     const w = at(10, 25);
     run(w, 30, GAS, 1);
@@ -74,6 +84,15 @@ describe('lái xe', () => {
     run(b, 90, GAS | BOOST);
     expect(speedOf(b.cars[0]!) - speedOf(a.cars[0]!)).toBeGreaterThan(6);
     expect(b.cars[0]!.flux).toBeLessThan(65);
+  });
+  it('giữ phanh thì dừng rồi lùi, thả ra lại tự chạy', () => {
+    const w = at(60, 30);
+    run(w, 55, BRAKE);
+    expect(speedOf(w.cars[0]!)).toBeLessThan(1);
+    run(w, 60, BRAKE);
+    expect(speedOf(w.cars[0]!)).toBeLessThan(-5);
+    run(w, 120, GAS);
+    expect(speedOf(w.cars[0]!)).toBeGreaterThan(20);
   });
   it('tì đầu vào rào thì tự xoay ra, không kẹt', () => {
     const w = at(10, 0, [0], 6);
@@ -120,7 +139,7 @@ describe('vực', () => {
   });
 });
 
-describe('móc kéo và gờ chắn', () => {
+describe('móc kéo và đồ', () => {
   it('đu bóng ở mọi khúc cua giữ được tốc độ, nạp Flux và không chạm rào', () => {
     for (const a of ANCHORS.filter((q) => q.kind === 'corner')) {
       const w = at(a.from + 1, 29, [0], 1);
@@ -151,20 +170,117 @@ describe('móc kéo và gờ chắn', () => {
     expect(mate.cars[1]!.flux).toBeGreaterThan(50);
     expect(speedOf(mate.cars[1]!)).toBeGreaterThan(speedOf(foe.cars[1]!) + 3);
   });
-  it('gờ chắn cản đối thủ, tha đồng đội, và tốn Flux', () => {
+  it('gờ chắn cản đối thủ, tha đồng đội', () => {
     const race = (team: number): World => {
       const w = at(40, 25, [0, team]);
       put(w, 1, 10, 25);
-      w.cars[0]!.flux = 60;
       w.cars[1]!.btn = GAS;
-      run(w, 1, GAS | WALL);
-      expect(w.walls).toHaveLength(1);
-      expect(w.cars[0]!.flux).toBeLessThan(32);
+      w.cars[0]!.item = WALL;
+      run(w, 1, GAS | ITEM);
+      expect(w.things).toHaveLength(1);
+      expect(w.cars[0]!.item).toBe(0);
       run(w, 75, GAS);
       return w;
     };
     expect(race(1).cars[1]!.bump).toBe(14);
     expect(race(0).cars[1]!.bump).toBe(0);
+  });
+  /** Xe 0 cầm món đồ ở s = 20, xe 1 cách gap mét. */
+  const duel = (item: number, gap: number, team = 1): World => {
+    const w = at(20, 28, [0, team]);
+    put(w, 1, 20 + gap, 28);
+    w.cars[0]!.prog = 20;
+    w.cars[1]!.prog = 20 + gap;
+    w.cars[1]!.btn = GAS;
+    w.cars[0]!.item = item;
+    return w;
+  };
+  it.each([[BALL, 25], [BEE, 40], [QUAKE, 8], [TRAP, -15]])('món %i làm đối thủ quay xe, không hại đồng đội, và khiên đỡ được', (item, gap) => {
+    const fire = (team: number, shield = 0): { spun: boolean; shield: number } => {
+      const w = duel(item, gap, team);
+      const o = w.cars[1]!;
+      o.shield = shield;
+      let spun = false;
+      for (let i = 0; i < 170; i++) {
+        run(w, 1, i ? GAS : GAS | ITEM);
+        spun ||= o.spin > 0;
+      }
+      return { spun, shield: o.shield };
+    };
+    expect(fire(1).spun).toBe(true);
+    expect(fire(0).spun).toBe(false);
+    expect(fire(1, 400)).toEqual({ spun: false, shield: 0 });
+  });
+  it('vừa trúng đòn thì được miễn đòn, không bị đánh liên tục', () => {
+    const w = duel(QUAKE, 8);
+    run(w, 1, GAS | ITEM);
+    const first = w.cars[1]!.bumpAt;
+    run(w, 60, GAS);
+    put(w, 1, w.cars[0]!.s + 8, 20);
+    w.cars[0]!.item = QUAKE;
+    run(w, 1, GAS | ITEM);
+    expect(w.cars[1]!.bumpAt).toBe(first);
+  });
+  it('sấm chỉ làm chậm đối thủ đang chạy trước', () => {
+    const w = duel(BOLT, 30);
+    run(w, 1, GAS | ITEM);
+    run(w, 90, GAS);
+    expect(speedOf(w.cars[1]!)).toBeLessThan(24);
+    expect(w.cars[0]!.slow).toBe(0);
+    const b = duel(BOLT, -30);
+    run(b, 1, GAS | ITEM);
+    expect(b.cars[1]!.slow).toBe(0);
+  });
+  it('gờ chắn cản được bóng và ong', () => {
+    for (const item of [BALL, BEE]) {
+      const w = duel(item, 45);
+      w.cars[1]!.item = WALL;
+      w.cars[1]!.btn = GAS | ITEM;
+      run(w, 1, GAS | ITEM);
+      w.cars[1]!.btn = GAS;
+      run(w, 60, GAS);
+      expect(w.things.map((t) => t.kind)).toEqual([WALL]);
+      expect(w.cars[1]!.bump).not.toBe(14);
+    }
+  });
+  it('hộp quà cho đồ, chờ một nhịp mới dùng được; đua một mình thì luôn ra tăng tốc', () => {
+    for (const q of CRATES) expect(inGap(q.s)).toBe(false);
+    const w = at(CRATES[2]!.s - 10, 25);
+    run(w, 40, GAS | ITEM);
+    const c = w.cars[0]!;
+    expect(c.item).toBe(TURBO);
+    run(w, TUNE.roll, GAS);
+    run(w, 1, GAS | ITEM);
+    expect(c.item).toBe(0);
+    expect(c.mini).toBeGreaterThan(1);
+  });
+  it('đi sau dễ ra đồ đuổi, dẫn đầu dễ ra đồ thủ', () => {
+    const tally = (me: number): number[] => {
+      const n = Array<number>(9).fill(0);
+      for (let i = 0; i < 400; i++) {
+        const w = at(CRATES[2]!.s - 0.5, 25, [0, 1]);
+        w.tick = i * 7;
+        w.cars[0]!.prog = me;
+        w.cars[1]!.prog = 200;
+        step(w);
+        n[w.cars[0]!.item]!++;
+      }
+      return n;
+    };
+    const first = tally(400);
+    const last = tally(0);
+    expect(first[0]).toBe(0);
+    expect(first[BOLT]).toBe(0);
+    expect(last[BEE]! + last[TURBO]!).toBeGreaterThan(first[BEE]! + first[TURBO]!);
+    expect(first[SHIELD]! + first[TRAP]! + first[WALL]!).toBeGreaterThan(200);
+  });
+  it('người bỏ cuộc biến khỏi đường và xếp cuối', () => {
+    const w = duel(BEE, 40);
+    retire(w.cars[1]!);
+    run(w, 1, GAS | ITEM);
+    run(w, 120, GAS);
+    expect(w.cars[1]!.bump).toBe(0);
+    expect(order(w)).toEqual([0, 1]);
   });
 });
 

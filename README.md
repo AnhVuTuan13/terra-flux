@@ -1,6 +1,6 @@
 # TERRA-FLUX
 
-Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Xe khung ống nhỏ, tay đua là ếch, cáo, tê tê và cá nóc. Đây là bản thử đầu tiên: một đường đua, ba vòng.
+Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Xe khung ống nhỏ, tay đua là ếch, cáo, tê tê và cá nóc. Đây là bản thử đầu tiên: một đường đua, ba vòng.
 
 ## Chạy
 
@@ -20,13 +20,29 @@ Khi sửa mã: chạy `npm start` và `npm run dev`, mở http://127.0.0.1:5180.
 
 | Việc | Bàn phím | Tay cầm |
 |---|---|---|
-| Lái, ga, phanh | mũi tên hoặc WASD | cần trái, RT, LT |
-| Drift (nạp Flux) | Cách | RB |
-| Tăng tốc | Shift | X |
-| Móc kéo (giữ) | E | LB |
-| Dựng gờ chắn | Q | Y |
+| Lái | A D, hoặc ← → | cần trái |
+| Phanh, giữ lâu thì lùi | Shift, S hoặc ↓ | LT |
+| Drift (nạp Flux) | Cách | LB |
+| Tăng tốc (giữ) | J, hoặc C | RT, A |
+| Dùng đồ | K, hoặc X | RB, X |
+| Móc kéo (giữ) | L, hoặc Z | B, Y |
 
-Phím ảo bật tắt trong cài đặt.
+Xe luôn tự chạy tới. Lái bằng A D thì tay phải dùng J K L; lái bằng mũi tên thì tay trái dùng C X Z. Phím ảo bật tắt trong cài đặt.
+
+## Đồ trong hộp quà
+
+| Món | Tác dụng | Cách tránh |
+|---|---|---|
+| Bình phóng | tăng tốc 1,4 giây, không tốn Flux | |
+| Khiên | đỡ một đòn, giữ 6 giây | |
+| Gờ chắn | dựng tường sau xe | lách, hoặc bay qua |
+| Vũng nhớt | thả sau xe | lách |
+| Bóng nảy | bắn thẳng, nảy vào rào | lách, gờ chắn, khiên |
+| Ong đuổi | bám xe gần nhất phía trước | tăng tốc, thả gờ hoặc nhớt, khiên |
+| Dậm đất | hất mọi xe trong 11 m | giữ khoảng cách, khiên |
+| Sấm | làm chậm mọi đối thủ phía trước 2,5 giây | khiên |
+
+Dẫn đầu dễ ra đồ thủ, bị bỏ xa dễ ra đồ đuổi. Trúng đòn thì quay gần 1 giây rồi được miễn đòn 2 giây. Đồ không hại đồng đội. Tỉ lệ nằm ở `ODDS`, các số khác ở `TUNE` trong `shared/sim.ts`.
 
 ## Mã nguồn
 

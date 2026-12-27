@@ -1,5 +1,5 @@
-import { angle, BOOST, DRIFT, GAS, HOOK, hookTarget, speedOf, TUNE, WALL, type World } from './sim.ts';
-import { ANCHORS, along, GAP, pointAt } from './track.ts';
+import { angle, BALL, BEE, BOLT, BOOST, DRIFT, foeAhead, GAS, HOOK, hookTarget, ITEM, QUAKE, SHIELD, speedOf, TRAP, TUNE, TURBO, WALL, type World } from './sim.ts';
+import { ANCHORS, along, CRATES, GAP, pointAt } from './track.ts';
 
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
 /** Số giả ngẫu nhiên 0..1 đổi theo từng quãng thời gian. */
@@ -7,6 +7,31 @@ const dice = (slot: number, t: number): number => {
   const v = Math.sin(slot * 127.1 + t * 311.7) * 43758.5453;
   return v - Math.floor(v);
 };
+
+/** Lúc này dùng món đang cầm có ích không. */
+function useful(w: World, slot: number, bend: boolean): boolean {
+  const c = w.cars[slot]!;
+  const foes = w.cars.filter((o) => o.team !== c.team && !o.dead && !o.done);
+  switch (c.item) {
+    case TURBO:
+      return !bend && c.mini <= 0 && !c.boosting;
+    case SHIELD:
+      return w.things.some((t) => t.team !== c.team && (t.aim === slot || (t.kind === BALL && along(c.s, t.s) > 0 && along(c.s, t.s) < 30)));
+    case WALL:
+    case TRAP:
+      return foes.some((o) => along(c.s, o.s) > 8 && along(c.s, o.s) < 26 && Math.abs(o.d - c.d) < 3);
+    case BALL:
+      return foes.some((o) => along(o.s, c.s) > 5 && along(o.s, c.s) < 40 && Math.abs(o.d - c.d) < 2.2);
+    case BEE:
+      return foeAhead(w, slot, 90) >= 0;
+    case QUAKE:
+      return foes.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < TUNE.quakeRange - 2);
+    case BOLT:
+      return foes.some((o) => o.prog > c.prog);
+    default:
+      return false;
+  }
+}
 
 /** Xe máy lái. skill 0..1; ease: đang bỏ xa người chơi thì thả ga cho dễ đuổi. */
 export function think(w: World, slot: number, skill: number, ease = false): void {
@@ -18,7 +43,18 @@ export function think(w: World, slot: number, skill: number, ease = false): void
   const ahead = pointAt(c.s + look);
   // Ôm phía trong cua, đường thẳng thì mỗi xe một làn và lách gờ chắn.
   let lane = ahead.k ? Math.sign(ahead.k) * 3.6 : (dice(slot, beat >> 1) - 0.5) * 9;
-  for (const b of w.walls) {
+  if (!c.item) {
+    let near = 50;
+    CRATES.forEach((q, i) => {
+      const gap = along(q.s, c.s);
+      const far = gap + Math.abs(q.d - c.d) * 2;
+      if (gap < 6 || far >= near || w.crates[i]! > w.tick + 20 || dice(slot, i >> 2) > 0.5 + skill * 0.5) return;
+      near = far;
+      lane = q.d;
+    });
+  }
+  for (const b of w.things) {
+    if (b.kind !== WALL && b.kind !== TRAP) continue;
     const gap = along(b.s, c.s);
     if (b.team !== c.team && gap > 0 && gap < 26 && Math.abs(b.d - lane) < 4.6 && dice(slot, b.id) < 0.45 + skill * 0.4) lane = b.d > 0 ? b.d - 5.2 : b.d + 5.2;
   }
@@ -50,10 +86,8 @@ export function think(w: World, slot: number, skill: number, ease = false): void
 
   const near = toGap > 0 && toGap < 34;
   if (near ? c.flux > 8 : !ease && !ahead.k && !bend && (c.boosting ? c.flux > 20 : c.flux > 62)) btn |= BOOST;
-  if (c.flux > 50 && w.tick % 40 === slot * 5 && dice(slot, w.tick) < 0.2 + skill * 0.25) {
-    const chased = w.cars.some((o) => o.team !== c.team && along(c.s, o.s) > 9 && along(c.s, o.s) < 24 && Math.abs(o.d - c.d) < 3);
-    if (chased) btn |= WALL;
-  }
+  // Cầm quá lâu mà chưa có dịp thì cứ dùng.
+  if (c.item && w.tick > c.itemAt + 20 && w.tick % 24 === slot * 3 && dice(slot, w.tick) < 0.35 + skill * 0.5 && (w.tick > c.itemAt + 720 || useful(w, slot, bend))) btn |= ITEM;
   c.steer = Math.round(steer * 100) / 100;
   c.btn = btn;
 }

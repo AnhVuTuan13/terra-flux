@@ -68,11 +68,11 @@ export async function startServer(opt: { port: number; host: string; dir: string
         let code: string;
         do code = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
         while (rooms.has(code));
-        to = new Room(code, m.practice === true);
+        to = new Room(code, m.practice === true, m.practice ? m.bots : 0);
         rooms.set(code, to);
       }
       room = to;
-      me = { send, name: m.name, driver: m.driver, slot: 0, queue: [], ack: 0, fat: 0 };
+      me = { send, name: m.name, driver: m.driver, slot: 0, car: 0, queue: [], ack: 0, fat: 0 };
       // Vào lúc trận trước đã xong thì đưa cả phòng về sảnh.
       if (to.world) to.world = null;
       to.add(me);
