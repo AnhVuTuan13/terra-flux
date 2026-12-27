@@ -148,7 +148,19 @@ summary { cursor: pointer; }
 #eteams > * { white-space: nowrap; }
 #left { left: 50%; top: 14px; translate: -50% 0; font-size: 24px; font-weight: 900; white-space: nowrap; color: #ffdf4d; font-variant-numeric: tabular-nums; }
 #msg.bad { color: #ffdf4d; }
-#count { left: 50%; top: 32%; translate: -50% -50%; font-size: 150px; font-weight: 900; font-style: italic; }
+/* Số đếm nằm trên cùng để không che nhân vật và xe. */
+#count { left: 50%; top: 80px; translate: -50% -50%; font-size: 128px; line-height: 1; font-weight: 900; font-style: italic; white-space: nowrap; }
+#count span { display: block; color: var(--c); -webkit-text-stroke: 14px #17324a; paint-order: stroke fill; text-shadow: 0 7px 0 #17324a; animation: pop .95s both; }
+#count .go { animation: go .85s both; }
+@keyframes pop { 0% { scale: 2.1; opacity: 0; rotate: -14deg; } 22% { scale: .86; opacity: 1; rotate: 4deg; } 36% { scale: 1.08; rotate: 0deg; } 48%, 78% { scale: 1; opacity: 1; } 100% { scale: .7; opacity: 0; } }
+@keyframes go { 0% { scale: .3; opacity: 0; } 20% { scale: 1.25; opacity: 1; } 34%, 65% { scale: 1.08; opacity: 1; } 100% { scale: 1.7; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #count span { animation: none; } }
+#intro { display: none; left: 40px; bottom: 48px; max-width: min(620px, calc(100vw - 48px)); }
+#intro b { display: block; font-size: 64px; line-height: 1.05; font-weight: 900; font-style: italic; }
+#intro span { display: block; text-wrap: balance; margin-top: 8px; font-size: 20px; font-weight: 700; }
+/* Lúc giới thiệu thì cất bảng số và phím ảo để thấy trọn xe. */
+#hud.intro > :not(#intro, #count, #pause) { visibility: hidden; }
+#hud.intro #intro { display: block; }
 #pad { inset: 0; }
 #pad .steer { position: absolute; left: 20px; bottom: 20px; width: min(230px, 36vw); height: 96px; border-radius: 48px; background: #17324a55; border: 3px solid #ffffffaa; pointer-events: auto; touch-action: none; display: grid; place-items: center; }
 #pad .steer i { width: 70px; height: 70px; border-radius: 50%; background: #ffffffdd; pointer-events: none; }
@@ -202,7 +214,11 @@ dialog::backdrop { background: #17324a66; }
   #where { left: 16px; top: 84px; font-size: 12px; }
   #board { display: none; }
   #map { right: 12px; top: 62px; width: 84px; height: 126px; }
-  #count { font-size: 100px; }
+  #count { font-size: 76px; top: 52px; }
+  #count span { -webkit-text-stroke-width: 9px; }
+  #intro { left: 20px; bottom: 24px; }
+  #intro b { font-size: 38px; }
+  #intro span { font-size: 15px; }
   #msg { font-size: 20px; }
   #left { font-size: 16px; }
   #hint { font-size: 14px; min-height: 24px; }
@@ -213,6 +229,7 @@ dialog::backdrop { background: #17324a66; }
   #menu { grid-template-columns: minmax(0, 1fr); }
   #menu > .panel { max-height: none; }
   #dress { width: auto !important; height: auto; }
+  #count { font-size: 92px; top: 168px; }
   #left { left: 16px; top: 104px; translate: none; }
   #end { left: 12px; right: 12px; top: auto; bottom: 12px; translate: none; width: auto; max-height: 56dvh; }
   #racks { overflow: visible; }

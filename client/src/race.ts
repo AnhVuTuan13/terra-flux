@@ -10,6 +10,7 @@ import { Confetti, Fx } from './fx.ts';
 import { isSad, outcome } from './music.ts';
 import { ITEMS } from './items.ts';
 import { Kart } from './kart.ts';
+import { StartLights } from './lights.ts';
 import type { Pose } from './link.ts';
 import { Nature } from './nature.ts';
 import type { Scenery } from './scenery.ts';
@@ -17,6 +18,14 @@ import type { Scenery } from './scenery.ts';
 export const TEAM_COLORS = [0x3e8bff, 0xf0433a, 0xffc414, 0x35b85a];
 export const SOLO_COLORS = [0xffc414, 0x18b7a6, 0xf0433a, 0x3e8bff, 0xff7fb0, 0x8b5cf0, 0xff8a1f, 0x62c93a];
 export const colorOf = (room: RoomInfo, i: number): number => (room.mode === 'solo' ? SOLO_COLORS[room.seats[i]!.slot]! : TEAM_COLORS[room.seats[i]!.team]!);
+
+/** Mốc của màn xuất phát, giây tính từ đầu trận; đếm 3-2-1 bắt đầu ở giây 4,5. */
+export const INTRO = { grid: 1.9, mine: 4.1, turn: 4.9, end: 6 };
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const ease = (v: number): number => {
+  const t = Math.min(1, Math.max(0, v));
+  return t * t * (3 - 2 * t);
+};
 
 interface Rig {
   kart: Kart;
@@ -141,12 +150,16 @@ export class RaceView {
   /** 0: camera sau xe; 1: đã vòng ra trước mặt để xem ăn mừng. */
   private front = 0;
   private readonly papers: Confetti;
+  private readonly lights: StartLights;
+  /** Đã qua lúc GO chưa, để bung hiệu ứng đúng một lần. */
+  private went = true;
 
   constructor(scene: THREE.Scene, sound: Sound) {
     this.scene = scene;
     this.sound = sound;
     this.fx = new Fx(scene);
     this.papers = new Confetti(scene);
+    this.lights = new StartLights(scene);
     this.aim = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.1, 10, 36), new THREE.MeshBasicMaterial({ color: 0x4dfcd6, depthTest: false, transparent: true }));
     this.aim.renderOrder = 5;
     this.aim.visible = false;
@@ -168,6 +181,7 @@ export class RaceView {
     this.T = T;
     this.nature = new Nature(T, scenery.root, this.fx, this.sound);
     this.nature.rest();
+    this.lights.place(T);
     this.spots = T.crates.flatMap((c, id) => (c.treat ? [] : [{ s: c.s, d: c.d, id }]));
     this.popped = this.spots.map(() => 1);
     this.boxes = new THREE.InstancedMesh(new RoundedBoxGeometry(1.8, 1.8, 1.8, 3, 0.22), this.boxLook, this.spots.length);
@@ -184,6 +198,7 @@ export class RaceView {
     this.fresh = true;
     this.mode = room.mode;
     this.front = 0;
+    this.went = world.tick >= world.go;
     this.fx.clear();
     for (const q of this.blocks.values()) this.scene.remove(q.g);
     this.blocks.clear();
@@ -222,7 +237,7 @@ export class RaceView {
       if (!on) r.rope.visible = r.tip.visible = false;
     }
     for (const q of this.blocks.values()) q.g.visible = on;
-    this.boxes.visible = on;
+    this.boxes.visible = this.lights.root.visible = on;
     if (!on) this.nature.rest();
     if (!on) this.papers.update(0, null);
     if (!on) for (const q of this.rings) q.mesh.visible = false;
@@ -242,6 +257,11 @@ export class RaceView {
   /** k: 0..1, đã đi được bao nhiêu phần từ tick trước tới tick này. */
   update(w: World, k: number, poses: Pose[], me: number, dt: number, camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight): void {
     const late = timeUp(w);
+    const clock = (w.tick - 1 + k) / 60;
+    const wait = w.tick < w.go;
+    const go = !wait && !this.went;
+    this.went = !wait;
+    this.lights.update(w, k);
     w.cars.forEach((c, i) => {
       const r = this.rigs[i];
       const p = poses[i];
@@ -292,7 +312,7 @@ export class RaceView {
       const push = c.boosting > 0 || c.mini > 0;
       const end = c.done || (late && !retired(c)) ? outcome(w, this.mode, i) : null;
       const sad = !!end && isSad(end);
-      r.kart.update(dt, { steer: c.st, speed, drift: c.drift, boost: push, bump: Math.max(r.hit, c.spin ? 1 : 0), cheer: !!end && !sad, sad, cup: end === 'win' });
+      r.kart.update(dt, { steer: c.st, speed, drift: c.drift, boost: push, bump: Math.max(r.hit, c.spin ? 1 : 0), cheer: end ? !sad : wait && clock < INTRO.turn + 0.4 && (i === me || (i + Math.floor(clock * 1.4)) % 3 === 0), sad, cup: end === 'win' });
       if (i === me) this.papers.update(dt, end === 'win' ? root.position : null);
       r.hit = 0;
 
@@ -308,6 +328,9 @@ export class RaceView {
             this.fx.puff(back(s, 0.5, 1.35), b.set(c.vx * q, 0.3 + Math.random(), c.vz * q), [0xffd23f, 0xff8a1f, 0xfff3c0][Math.floor(Math.random() * 3)]!, 0.27, 0.2 + Math.random() * 0.1, -0.35);
           }
         }
+        // Nổ máy theo nhịp đếm; GO thì phụt hơi Flux.
+        if (wait && clock > INTRO.mine && Math.random() < dt * 14) this.fx.puff(back(0.26 * Math.sign(Math.random() - 0.5), 0.5, 1.35), b.set(-fx * 1.5, 0.9, -fz * 1.5), 0xffffff, 0.16, 0.45);
+        if (go) for (let n = 0; n < 12; n++) this.fx.puff(back((Math.random() - 0.5) * 1.2, 0.35, 1.3), b.set(-fx * 7 * Math.random() + Math.random() * 3 - 1.5, 1 + Math.random() * 2, -fz * 7 * Math.random() + Math.random() * 3 - 1.5), n % 3 ? 0x4dfcd6 : 0xffffff, 0.32, 0.45);
         if (c.drift && c.ground) {
           const hot = c.driftT > 1.5 ? 0xff7f3a : c.driftT > 0.7 ? 0x4dfcd6 : 0xffffff;
           for (const s of [-0.85, 0.85]) {
@@ -331,8 +354,12 @@ export class RaceView {
     const over = late || w.cars[me]!.done > 0;
     this.boxes.visible = !over;
     this.front = over ? Math.min(1, this.front + dt / 1.5) : 0;
+    if (go) {
+      this.shake = Math.max(this.shake, 0.55);
+      this.fov += 13;
+    }
     this.camera(w, poses[me]!, me, dt, camera);
-    const p = poses[me]!;
+    const p = this.intro(w, clock, poses[me]!, me, camera);
     sun.position.set(p.x + 22, p.y + 42, p.z + 16);
     sun.target.position.set(p.x, p.y, p.z);
     sun.target.updateMatrixWorld();
@@ -570,6 +597,43 @@ export class RaceView {
     const ahead = 4 * (1 - e);
     camera.position.set(ox - sx * far, this.camY + 3.5 - 1.4 * e, oz - sz * far);
     camera.lookAt(ox + sx * ahead, this.camY + 1.25 - (tall ? 2.2 : 0) * e, oz + sz * ahead);
+  }
+
+  /** Màn xuất phát: lướt qua chỗ đáng xem nhất, đi dọc dàn xe, xem mặt nhân vật mình rồi vòng ra sau xe. Trả về chỗ cần nắng và bóng đổ. */
+  private intro(w: World, t: number, p: Pose, me: number, camera: THREE.PerspectiveCamera): { x: number; y: number; z: number } {
+    if (t >= INTRO.end || calm.matches) return p;
+    const T = this.T;
+    if (t < INTRO.grid) {
+      const mark = T.gaps[0]?.from ?? T.hazards[0]?.s ?? T.length * 0.4;
+      const s = mark - 88 + 56 * (t / INTRO.grid);
+      const at = T.pointAt(T.wrap(s));
+      const to = T.pointAt(T.wrap(s + 34));
+      // Bản đồ có cổng hoa thì bay thấp để chui qua cổng.
+      camera.position.set(at.x, at.y + (T.def.gates ? 4 : 10 - 3 * (t / INTRO.grid)), at.z);
+      camera.lookAt(to.x, to.y + 1.5, to.z);
+      return to;
+    }
+    if (t < INTRO.mine) {
+      // Lùi giữa hai hàng xe, từ xe cuối lên vạch xuất phát.
+      const from = -3 - (w.cars.length - 1) * 4.2;
+      const s = from + (2.6 - from) * ease((t - INTRO.grid) / (INTRO.mine - INTRO.grid));
+      const at = T.pointAt(T.wrap(s));
+      const to = T.pointAt(T.wrap(s - 8));
+      camera.position.set(at.x, at.y + 2.2, at.z);
+      camera.lookAt(to.x, to.y + 1.1, to.z);
+      return to;
+    }
+    const e = 1 - ease((t - INTRO.turn) / (INTRO.end - INTRO.turn));
+    const mid = T.pointAt(w.cars[me]!.s);
+    const [sin, cos] = [Math.sin(p.yaw), Math.cos(p.yaw)];
+    // Vòng ở phía giữa đường để không chạm rào.
+    const side = (mid.z - p.z) * sin - (mid.x - p.x) * cos < 0 ? -1 : 1;
+    const yaw = p.yaw + side * 2.7 * e;
+    const far = 6.6 - (camera.aspect < 1 ? 0.6 : 1.9) * e;
+    const ahead = 4 * (1 - e);
+    camera.position.set(p.x - Math.sin(yaw) * far, p.y + 3.5 - 1.6 * e, p.z - Math.cos(yaw) * far);
+    camera.lookAt(p.x + Math.sin(yaw) * ahead, p.y + 1.25 + 0.25 * e, p.z + Math.cos(yaw) * ahead);
+    return p;
   }
 
   /** Thứ nguy hiểm gần nhất trên đường mình chạy: gờ chắn hay vũng nhớt phía trước. */

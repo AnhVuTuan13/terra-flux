@@ -44,6 +44,10 @@ Xe luôn tự chạy tới. Tay trái lái, tăng tốc, drift và phanh; tay ph
 
 Dẫn đầu dễ ra đồ thủ, bị bỏ xa dễ ra đồ đuổi. Trúng đòn thì quay gần 1 giây rồi được miễn đòn 2 giây. Đồ không hại đồng đội. Tỉ lệ nằm ở `ODDS`, các số khác ở `TUNE` trong `shared/sim.ts`.
 
+## Màn xuất phát
+
+Dài 7,5 giây, mọi máy cùng nhịp vì tính theo đồng hồ trận: lướt qua một đoạn đường (0–1,9), đi dọc dàn xe (1,9–4,1), xem mặt nhân vật mình rồi vòng ra sau xe (4,1–6), đếm 3-2-1 từ giây 4,5. Mốc nằm ở `INTRO` trong `client/src/race.ts` và `COUNTDOWN` trong `shared/sim.ts`. Đèn và lõi Flux ở `client/src/lights.ts`. Máy bật giảm chuyển động thì camera ở luôn sau xe.
+
 ## Xếp hạng và điểm đội
 
 - Xe đầu tiên về đích thì các xe sau còn 40 giây. Hết giờ, hạng được chốt; trận đội công bố đội thắng ngay cả khi còn xe chưa về.

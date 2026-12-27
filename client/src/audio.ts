@@ -170,7 +170,15 @@ export class Sound {
     this.hiss(500, 3000, 0.35, 0.4);
   }
   count(last: boolean): void {
-    this.tone(last ? 880 : 440, last ? 880 : 440, last ? 0.5 : 0.18, 0.3, 'square');
+    if (!last) {
+      this.tone(440, 440, 0.2, 0.28, 'square');
+      return this.drum(0.7);
+    }
+    // GO: hợp âm sáng, lõi Flux bung ra và hơi phụt.
+    [587, 880, 1175].forEach((f) => this.tone(f, f, 0.65, 0.17, 'square'));
+    this.tone(110, 1500, 0.55, 0.26, 'sawtooth');
+    this.tone(130, 45, 0.5, 0.5, 'triangle');
+    this.hiss(400, 4200, 0.7, 0.55);
   }
   lap(): void {
     [523, 659, 784].forEach((f, i) => this.tone(f, f, 0.16, 0.25, 'triangle', i * 0.09));

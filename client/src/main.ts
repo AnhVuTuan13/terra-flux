@@ -14,7 +14,7 @@ import { ITEMS } from './items.ts';
 import { Kart } from './kart.ts';
 import { Link } from './link.ts';
 import { mapCard, mapName } from './mapcard.ts';
-import { colorOf, RaceView, TEAM_COLORS } from './race.ts';
+import { colorOf, INTRO, RaceView, TEAM_COLORS } from './race.ts';
 import { END_SONG, isSad, LEVELS, outcome, raceSong } from './music.ts';
 import { Scenery } from './scenery.ts';
 
@@ -584,9 +584,23 @@ function hud(w: World, me: number): void {
   $('flux').classList.toggle('use', c.boosting > 0);
 
   const left = Math.ceil((w.go - w.tick) / 60);
-  $('count').textContent = left > 3 ? '' : left > 0 ? String(left) : w.tick - w.go < 50 ? 'Chạy!' : '';
+  // Nhãn chỉ đổi khi sang nhịp mới, để hoạt hình chạy trọn.
+  const word = left > 3 ? '' : left > 0 ? String(left) : w.tick - w.go < 50 ? 'GO!' : '';
+  if ($('count').textContent !== word) {
+    const e = document.createElement('span');
+    e.textContent = word;
+    e.className = left > 0 ? '' : 'go';
+    e.style.setProperty('--c', ['#4dfcd6', '#ffe14d', '#ffa52e', '#ff5a45'][Math.max(0, left)] ?? '#fff');
+    $('count').replaceChildren(...(word ? [e] : []));
+  }
   if (left !== lastCount && left <= 3 && left >= 0 && lastCount > left) sound.count(left === 0);
   lastCount = left;
+  const show = w.tick < (INTRO.turn + 0.5) * 60;
+  $('hud').classList.toggle('intro', show);
+  if (show) {
+    $('intro').children[0]!.textContent = T.def.name;
+    $('intro').children[1]!.textContent = T.def.threat;
+  }
 
   const t = c.hook || w.tick < w.go ? null : hookTarget(w, me);
   const toGap = T.gapAhead(c.s);
@@ -626,7 +640,7 @@ function hud(w: World, me: number): void {
   const danger = view.danger(w, me);
   const wild = view.nature.danger(w, me);
   const away = !c.cut && Math.cos(c.yaw - T.pointAt(c.s).yaw) < -0.3;
-  if (w.tick < w.go) text = `${T.def.name}: ${T.def.threat}`;
+  if (w.tick < w.go) text = '';
   else if (performance.now() < flash.until) ({ text, bad } = flash);
   else if (away && !c.done) [text, bad] = ['Sai chiều!', true];
   else if (w.cars.some((q) => q.hook === 2 && q.hookId === me && q.team !== c.team)) [text, bad] = ['Bạn đang bị móc!', true];
@@ -771,7 +785,10 @@ renderer.setAnimationLoop((now) => {
     const live = link.world!;
     view.update(live, acc / DT, link.drawn(acc / DT, dt), me, dt, camera, sun);
     const c = live.cars[me]!;
-    sound.drive(speedOf(c), !!(c.btn & GAS), c.boosting > 0 || c.mini > 0, c.drift !== 0 && c.ground > 0, !c.dead);
+    // Chờ đèn thì rồ ga theo từng nhịp đếm.
+    const left = (live.go - live.tick) / 60;
+    const rev = left > 0 && left <= 3 ? 12 * Math.exp(-2.5 * (Math.ceil(left) - left)) : 0;
+    sound.drive(rev || speedOf(c), rev > 2 || !!(c.btn & GAS), c.boosting > 0 || c.mini > 0, c.drift !== 0 && c.ground > 0, !c.dead);
     if (!started && live.tick >= live.go) {
       started = true;
       sound.music.duck(false);

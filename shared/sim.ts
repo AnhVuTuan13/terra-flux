@@ -5,7 +5,8 @@ import { Cut, HALF_WIDTH, trackOf, type Track } from './track.ts';
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 export const LAPS = 3;
-export const COUNTDOWN = 4 * TICK_RATE;
+/** Giới thiệu đường và dàn xe 4,5 giây, rồi đếm 3-2-1. */
+export const COUNTDOWN = 7.5 * TICK_RATE;
 export const MAX_FLUX = 100;
 
 export const GAS = 1;

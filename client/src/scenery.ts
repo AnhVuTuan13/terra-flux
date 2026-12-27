@@ -5,6 +5,7 @@ import { TUNE } from '../../shared/sim.ts';
 import type { MapId } from '../../shared/maps.ts';
 import { Cut, HALF_WIDTH, trackOf, type Track } from '../../shared/track.ts';
 import { merge, tint } from './bake.ts';
+import { board } from './lights.ts';
 import { blob, cone, cyl, flowerGate, glow, M, orb, plant, toy, turn, type Prop } from './props.ts';
 import { Air, Sky } from './sky.ts';
 import { THEMES, type Theme } from './themes.ts';
@@ -596,25 +597,7 @@ function gantry(T: Track): THREE.Group {
   const m = new THREE.Mesh(merge(parts), toy);
   m.castShadow = true;
   g.add(m);
-  const cv = document.createElement('canvas');
-  cv.width = 1024;
-  cv.height = 128;
-  const c = cv.getContext('2d')!;
-  c.fillStyle = '#17324a';
-  c.fillRect(0, 0, 1024, 128);
-  for (let i = 0; i < 64; i++) {
-    c.fillStyle = i % 2 ? '#fff' : '#17324a';
-    c.fillRect((i % 32) * 32, i < 32 ? 0 : 112, 32, 16);
-  }
-  c.fillStyle = '#ffd23f';
-  c.font = '900 84px system-ui, sans-serif';
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.fillText('TERRA-FLUX', 512, 68);
-  const map = new THREE.CanvasTexture(cv);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 8;
-  const face = new THREE.MeshStandardMaterial({ map, roughness: 0.6 });
+  const face = new THREE.MeshStandardMaterial({ map: board('TERRA-FLUX'), roughness: 0.6 });
   const side = new THREE.MeshStandardMaterial({ color: 0x17324a });
   const sign = new THREE.Mesh(new THREE.BoxGeometry(W * 2 + 1, 2.3, 0.4), [side, side, side, side, face, face]);
   sign.position.y = 6.4;
