@@ -12,12 +12,26 @@ export const MODES: Record<Mode, { label: string; size: number; cars: number }> 
 };
 export const teamOf = (mode: Mode, slot: number): number => Math.floor(slot / MODES[mode].size);
 
-export const DRIVER_IDS = ['ech', 'cao', 'tete', 'noc'] as const;
+export const DRIVER_IDS = ['ech', 'cao', 'tete', 'noc', 'tho', 'rua', 'canhcut', 'gaumeo', 'gautruc'] as const;
 export type DriverId = (typeof DRIVER_IDS)[number];
-
-export interface Seat {
-  name: string;
+export const KART_IDS = ['classic', 'monster', 'flux', 'bubble', 'trail'] as const;
+export type KartId = (typeof KART_IDS)[number];
+/** Phụ kiện nhân vật. */
+export const GEAR_IDS = ['racer', 'none', 'speed', 'monster', 'explorer', 'winter', 'tet', 'halloween'] as const;
+export type GearId = (typeof GEAR_IDS)[number];
+/** Phụ kiện xe. */
+export const KIT_IDS = ['none', 'spring', 'summer', 'autumn', 'winter', 'tet', 'halloween'] as const;
+export type KitId = (typeof KIT_IDS)[number];
+/** Vẻ ngoài: chỉ để nhìn, mọi xe chạy và va chạm như nhau. */
+export interface Look {
   driver: DriverId;
+  kart: KartId;
+  gear: GearId;
+  kit: KitId;
+}
+
+export interface Seat extends Look {
+  name: string;
   /** none: chỗ trống; trong trận là người đã rời đi. */
   kind: 'man' | 'bot' | 'none';
   team: number;
@@ -62,7 +76,7 @@ export const ROOM_NAME_MAX = 24;
 export const PASS_MAX = 16;
 
 export type ClientMsg =
-  | { t: 'hello'; name: string; driver: DriverId; join?: string; pass?: string; room?: string; map?: MapPick; practice?: boolean; bots?: number }
+  | (Look & { t: 'hello'; name: string; join?: string; pass?: string; room?: string; map?: MapPick; practice?: boolean; bots?: number })
   | { t: 'map'; map: MapPick }
   | { t: 'mode'; mode: Mode }
   | { t: 'seat'; slot: number }

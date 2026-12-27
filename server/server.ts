@@ -88,7 +88,7 @@ export async function startServer(opt: { port: number; host: string; dir: string
         rooms.set(code, to);
       }
       room = to;
-      me = { send, name: m.name, driver: m.driver, slot: 0, car: 0, queue: [], ack: 0, fat: 0 };
+      me = { send, name: m.name, driver: m.driver, kart: m.kart, gear: m.gear, kit: m.kit, slot: 0, car: 0, queue: [], ack: 0, fat: 0 };
       // Vào lúc trận trước đã xong thì đưa cả phòng về sảnh.
       to.lobby();
       to.add(me);

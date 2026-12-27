@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { weatherAt, windAt } from '../../shared/hazards.ts';
 import { MAP_GROUPS, MAP_IDS, type MapId, type MapPick } from '../../shared/maps.ts';
-import { DRIVER_IDS, MODES, teamScores, type DriverId, type Mode, type RoomRow } from '../../shared/net.ts';
+import { DRIVER_IDS, GEAR_IDS, KART_IDS, KIT_IDS, MODES, teamScores, type Look, type Mode, type RoomRow } from '../../shared/net.ts';
 import { BEE, BRAKE, DRIFT, DT, GAS, hookTarget, LAPS, order, retired, speedOf, WALL, type World } from '../../shared/sim.ts';
 import type { Track } from '../../shared/track.ts';
 import { Sound } from './audio.ts';
+import { CARS } from './cars.ts';
 import { DRIVERS } from './drivers.ts';
+import { GEARS, KITS } from './gear.ts';
 import { Input } from './input.ts';
 import { ITEMS } from './items.ts';
 import { Kart } from './kart.ts';
@@ -60,8 +62,19 @@ addEventListener('resize', resize);
 resize();
 
 // ---------- Màn hình chọn ----------
-let driver = (localStorage.getItem('tf-driver') as DriverId | null) ?? 'ech';
-if (!DRIVER_IDS.includes(driver)) driver = 'ech';
+/** Bốn bộ sưu tập, phối tự do với nhau. */
+const RACKS: Record<keyof Look, { label: string; ids: readonly string[]; info: (id: string) => { name: string; note?: string; dot?: number } }> = {
+  driver: { label: 'Nhân vật', ids: DRIVER_IDS, info: (id) => ({ name: DRIVERS[id as Look['driver']].name, dot: DRIVERS[id as Look['driver']].skin }) },
+  kart: { label: 'Xe', ids: KART_IDS, info: (id) => CARS[id as Look['kart']] },
+  gear: { label: 'Đồ nhân vật', ids: GEAR_IDS, info: (id) => GEARS[id as Look['gear']] },
+  kit: { label: 'Phụ kiện xe', ids: KIT_IDS, info: (id) => KITS[id as Look['kit']] },
+};
+const SHELVES = Object.keys(RACKS) as (keyof Look)[];
+const saved = (k: keyof Look): string => {
+  const v = localStorage.getItem(`tf-${k}`);
+  return v && RACKS[k].ids.includes(v) ? v : RACKS[k].ids[0]!;
+};
+let look = Object.fromEntries(SHELVES.map((k) => [k, saved(k)])) as unknown as Look;
 const nameBox = $<HTMLInputElement>('name');
 nameBox.value = localStorage.getItem('tf-name') ?? '';
 nameBox.placeholder = 'Tay đua';
@@ -70,22 +83,72 @@ function stand(): void {
   const p = T.pointAt(12);
   shown?.root.position.set(p.x, p.y, p.z);
 }
-function pick(id: DriverId): void {
-  driver = id;
-  localStorage.setItem('tf-driver', id);
-  for (const b of $('who').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.id === id));
-  shown?.root.removeFromParent();
-  shown = new Kart(id);
+function wear(next: Look): void {
+  look = next;
+  for (const k of SHELVES) localStorage.setItem(`tf-${k}`, look[k]);
+  const [strong, small] = $('who').children;
+  strong!.textContent = `${DRIVERS[look.driver].name}, ${CARS[look.kart].name}`;
+  small!.textContent = `Đồ ${GEARS[look.gear].name}${look.kit === 'none' ? '' : `, xe gắn đồ ${KITS[look.kit].name}`}`;
+  for (const b of $('racks').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.id === look[shelf]));
+  shown?.dispose();
+  shown = new Kart(look, 0xffc414, 1);
   stand();
   scene.add(shown.root);
 }
-for (const id of DRIVER_IDS) {
-  const b = document.createElement('button');
-  b.textContent = DRIVERS[id].name;
-  b.dataset.id = id;
-  b.onclick = () => pick(id);
-  $('who').append(b);
+let shelf: keyof Look = 'driver';
+function browse(k: keyof Look): void {
+  shelf = k;
+  for (const b of $('tabs').children) b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.id === k));
+  $('racks').replaceChildren(
+    ...RACKS[k].ids.map((id) => {
+      const b = document.createElement('button');
+      const { name, note, dot } = RACKS[k].info(id);
+      const strong = document.createElement('strong');
+      if (dot !== undefined) {
+        const i = document.createElement('i');
+        i.style.setProperty('--t', css(dot));
+        strong.append(i);
+      }
+      strong.append(name);
+      b.append(strong);
+      if (note) {
+        const small = document.createElement('small');
+        small.textContent = note;
+        b.append(small);
+      }
+      b.dataset.id = id;
+      b.setAttribute('aria-pressed', String(id === look[k]));
+      b.onclick = () => wear({ ...look, [k]: id });
+      return b;
+    }),
+  );
+  $('racks').scrollTop = 0;
 }
+for (const k of SHELVES) {
+  const b = document.createElement('button');
+  b.textContent = RACKS[k].label;
+  b.dataset.id = k;
+  b.onclick = () => browse(k);
+  $('tabs').append(b);
+}
+/** Góc xem: khi đua chỉ thấy xe từ phía sau, nên cho xem trước. */
+let behind = false;
+function turnView(on: boolean): void {
+  behind = on;
+  $('turn').textContent = on ? 'Xem phía trước' : 'Xem phía sau';
+}
+function dressing(on: boolean): void {
+  $('dress').hidden = !on;
+  $('home').hidden = $('rooms').hidden = on;
+  turnView(false);
+  if (on) browse(shelf);
+  (on ? $('dressed') : $('who')).focus({ preventScroll: true });
+}
+$('who').onclick = () => dressing(true);
+$('dressed').onclick = () => dressing(false);
+$('turn').onclick = () => turnView(!behind);
+$('dice').onclick = () => wear(Object.fromEntries(SHELVES.map((k) => [k, RACKS[k].ids[Math.floor(Math.random() * RACKS[k].ids.length)]!])) as unknown as Look);
+turnView(false);
 
 type Screen = 'menu' | 'lobby' | 'race';
 function go(to: Screen): void {
@@ -164,7 +227,7 @@ function enter(extra: { join?: string; pass?: string; room?: string; map?: MapPi
   note('');
   const name = nameBox.value.trim();
   localStorage.setItem('tf-name', name);
-  link.open({ t: 'hello', name: name || 'Tay đua', driver, ...extra });
+  link.open({ t: 'hello', name: name || 'Tay đua', ...look, ...extra });
 }
 $('solo').onclick = () => enter({ practice: true, bots, map: place });
 
@@ -646,6 +709,7 @@ let acc = 0;
 let t = 0;
 let slow = 0;
 let frames = 0;
+let yawTo = 0;
 renderer.setAnimationLoop((now) => {
   // Dùng giờ của khung hình, không dùng giờ lúc hàm được gọi: lệch 1 ms cũng làm xe nhìn giật.
   const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1);
@@ -685,13 +749,17 @@ renderer.setAnimationLoop((now) => {
     }
   } else if (shown) {
     const k = shown.root;
-    k.rotation.y = 0.35 + Math.sin(t * 0.4) * 0.5;
-    shown.update(dt, { steer: Math.sin(t * 0.9) * 0.5, speed: 4, drift: 0, boost: false });
+    const choosing = !$('dress').hidden;
+    yawTo += ((behind ? Math.PI : 0) - yawTo) * (1 - Math.exp(-dt * 7));
+    k.rotation.y = 0.35 + Math.sin(t * 0.4) * 0.5 + yawTo;
+    shown.update(dt, { steer: Math.sin(t * 0.9) * 0.5, speed: choosing ? 14 : 4, drift: 0, boost: false });
     const wide = innerWidth > 760;
     const p = k.position;
     camera.fov = 40;
-    camera.position.set(p.x + 0.3, p.y + 2.1, p.z + (wide ? 8.2 : 9));
-    camera.lookAt(p.x, p.y + (wide ? 1.25 : -0.6), p.z);
+    // Bảng chọn đồ nằm bên trái nên dời xe sang phải.
+    const aside = choosing && wide ? -1.1 * (innerHeight < 520 ? 1.45 : 1) : 0;
+    camera.position.set(p.x + 0.3 + aside, p.y + 2.1, p.z + (wide ? (choosing ? 6.4 : 8.2) : choosing ? 12.5 : 9));
+    camera.lookAt(p.x + aside, p.y + (wide ? 1.25 : choosing ? -1.8 : -0.6), p.z);
     camera.updateProjectionMatrix();
     sun.position.set(p.x + 14, p.y + 30, p.z + 24);
     sun.target.position.copy(p);
@@ -713,6 +781,6 @@ renderer.setAnimationLoop((now) => {
 // ---------- Mở đầu ----------
 setPlace(place);
 if (!scenery) travel('xuan');
-pick(driver);
+wear(look);
 go('menu');
 Object.assign(window, { tf: { link, renderer, camera, view, sound } });

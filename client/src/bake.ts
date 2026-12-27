@@ -20,29 +20,30 @@ export function tint(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation
 
 export const merge = (list: THREE.BufferGeometry[]): THREE.BufferGeometry => mergeGeometries(list)!;
 
-/** Gộp mọi khối đứng yên so với cùng một khớp thành một lưới, để 8 xe không tốn hàng nghìn lệnh vẽ. */
+/** Gộp mọi khối đứng yên so với cùng một khớp thành một lưới (chất liệu trong `keep` gộp riêng), để 8 xe không tốn hàng nghìn lệnh vẽ. */
 export function bake(root: THREE.Object3D, joints: THREE.Object3D[], keep: THREE.Material[]): void {
   root.updateMatrixWorld(true);
   const moving = new Set([root, ...joints]);
-  const groups = new Map<THREE.Object3D, { g: THREE.BufferGeometry[]; m: THREE.BufferGeometry[] }>();
+  const groups = new Map<THREE.Object3D, Map<THREE.Material, THREE.BufferGeometry[]>>();
   const gone: THREE.Mesh[] = [];
   root.traverse((o) => {
-    if (!(o instanceof THREE.Mesh) || moving.has(o) || keep.includes(o.material as THREE.Material)) return;
+    if (!(o instanceof THREE.Mesh) || moving.has(o)) return;
     let j: THREE.Object3D = o.parent!;
     while (!moving.has(j)) j = j.parent!;
     const rel = j.matrixWorld.clone().invert().multiply(o.matrixWorld);
     const mat = o.material as THREE.MeshStandardMaterial;
     let b = groups.get(j);
-    if (!b) groups.set(j, (b = { g: [], m: [] }));
-    (mat.roughness > 0.7 ? b.m : b.g).push(tint(o.geometry as THREE.BufferGeometry, mat.color, rel));
+    if (!b) groups.set(j, (b = new Map()));
+    const to = keep.includes(mat) ? mat : mat.roughness > 0.7 ? matte : glossy;
+    if (!b.has(to)) b.set(to, []);
+    b.get(to)!.push(tint(o.geometry as THREE.BufferGeometry, mat.color, rel));
     gone.push(o);
   });
   for (const o of gone) o.removeFromParent();
   for (const [j, b] of groups) {
-    for (const [list, mat] of [[b.g, glossy], [b.m, matte]] as const) {
-      if (!list.length) continue;
+    for (const [mat, list] of b) {
       const mesh = new THREE.Mesh(merge(list), mat);
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = mesh.receiveShadow = !mat.transparent;
       j.add(mesh);
     }
   }

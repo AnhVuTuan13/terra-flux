@@ -1,12 +1,11 @@
 import { think } from '../shared/bot.ts';
 import { MAP_IDS, type MapId, type MapPick } from '../shared/maps.ts';
-import { DRIVER_IDS, MODES, NAME_MAX, pack, PASS_MAX, ROOM_NAME_MAX, teamOf, type ClientMsg, type DriverId, type Mode, type RoomInfo, type RoomRow, type Seat, type ServerMsg } from '../shared/net.ts';
+import { DRIVER_IDS, GEAR_IDS, KART_IDS, KIT_IDS, MODES, NAME_MAX, pack, PASS_MAX, ROOM_NAME_MAX, teamOf, type ClientMsg, type Look, type Mode, type RoomInfo, type RoomRow, type Seat, type ServerMsg } from '../shared/net.ts';
 import { createWorld, retire, step, type World } from '../shared/sim.ts';
 
-export interface Player {
+export interface Player extends Look {
   send(msg: ServerMsg): void;
   name: string;
-  driver: DriverId;
   slot: number;
   /** Thứ tự xe trong trận đang chạy. */
   car: number;
@@ -16,6 +15,13 @@ export interface Player {
   fat: number;
 }
 const BOT_NAMES = ['Bống', 'Tí', 'Mít', 'Na', 'Bơ', 'Sóc', 'Cốm', 'Bin'];
+/** Mỗi máy một dáng riêng. */
+const botLook = (slot: number): Look => ({
+  driver: DRIVER_IDS[(slot * 2 + 1) % DRIVER_IDS.length]!,
+  kart: KART_IDS[(slot * 2) % KART_IDS.length]!,
+  gear: GEAR_IDS[(slot * 3) % GEAR_IDS.length]!,
+  kit: KIT_IDS[slot % 3 === 2 ? 1 + (slot % (KIT_IDS.length - 1)) : 0]!,
+});
 /** Hai tick chờ sẵn trong hàng đợi để mạng rung nhẹ không làm hụt phím. */
 const QUEUE_GOAL = 2;
 /** Người cuối còn chừng này thời gian sau khi người đầu tiên về đích. */
@@ -218,8 +224,8 @@ export class Room {
     return Array.from({ length: MODES[this.mode].cars }, (_, slot): Seat => {
       const p = this.players.find((q) => q.slot === slot);
       const at = { team: teamOf(this.mode, slot), slot };
-      if (p) return { name: p.name, driver: p.driver, kind: 'man', ...at };
-      return { name: BOT_NAMES[slot]!, driver: DRIVER_IDS[slot % 4]!, kind: this.bots.has(slot) ? 'bot' : 'none', ...at };
+      if (p) return { name: p.name, driver: p.driver, kart: p.kart, gear: p.gear, kit: p.kit, kind: 'man', ...at };
+      return { name: BOT_NAMES[slot]!, ...botLook(slot), kind: this.bots.has(slot) ? 'bot' : 'none', ...at };
     });
   }
 
@@ -247,14 +253,18 @@ export function parse(raw: string): ClientMsg | null {
   const int = (v: unknown, max: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
   switch (m.t) {
     case 'hello': {
-      if (typeof m.name !== 'string' || !DRIVER_IDS.includes(m.driver as DriverId)) return null;
+      if (typeof m.name !== 'string' || !DRIVER_IDS.includes(m.driver as never)) return null;
+      const one = <T>(all: readonly T[], v: unknown): T => (all.includes(v as T) ? (v as T) : all[0]!);
       const join = text(m.join, 4).toUpperCase();
       const pass = text(m.pass, PASS_MAX);
       const room = text(m.room, ROOM_NAME_MAX);
       return {
         t: 'hello',
         name: text(m.name, NAME_MAX) || 'Tay đua',
-        driver: m.driver as DriverId,
+        driver: one(DRIVER_IDS, m.driver),
+        kart: one(KART_IDS, m.kart),
+        gear: one(GEAR_IDS, m.gear),
+        kit: one(KIT_IDS, m.kit),
         practice: m.practice === true,
         bots: int(m.bots, 7) ? m.bots : 0,
         ...(join && { join }),

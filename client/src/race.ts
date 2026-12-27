@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import type { DriverId, RoomInfo } from '../../shared/net.ts';
+import type { RoomInfo } from '../../shared/net.ts';
 import { angle, BALL, BEE, BOLT, hookTarget, LIFE, QUAKE, SHIELD, speedOf, TRAP, TUNE, TURBO, WALL, WALL_HALF, type Thing, type World } from '../../shared/sim.ts';
 import type { Track } from '../../shared/track.ts';
 import type { Sound } from './audio.ts';
 import { merge, tint } from './bake.ts';
+import { DRIVERS } from './drivers.ts';
 import { Fx } from './fx.ts';
 import { ITEMS } from './items.ts';
 import { Kart } from './kart.ts';
@@ -15,7 +16,6 @@ import type { Scenery } from './scenery.ts';
 export const TEAM_COLORS = [0x3e8bff, 0xf0433a, 0xffc414, 0x35b85a];
 export const SOLO_COLORS = [0xffc414, 0x18b7a6, 0xf0433a, 0x3e8bff, 0xff7fb0, 0x8b5cf0, 0xff8a1f, 0x62c93a];
 export const colorOf = (room: RoomInfo, i: number): number => (room.mode === 'solo' ? SOLO_COLORS[room.seats[i]!.slot]! : TEAM_COLORS[room.seats[i]!.team]!);
-const ROPES: Record<DriverId, number> = { ech: 0xff6f91, cao: 0xffa24d, tete: 0xd9a066, noc: 0x7fd8ff };
 
 interface Rig {
   kart: Kart;
@@ -35,6 +35,8 @@ interface Rig {
   item: number;
   spin: number;
   size: number;
+  /** Lực va vừa nhận, tắt sau một khung hình. */
+  hit: number;
 }
 interface Block {
   g: THREE.Group;
@@ -172,7 +174,7 @@ export class RaceView {
 
   /** Dựng lại xe khi danh sách người đua đổi. */
   setup(room: RoomInfo, world: World): void {
-    const key = JSON.stringify([room.mode, room.you, room.seats.map((s) => [s.name, s.driver])]);
+    const key = JSON.stringify([room.mode, room.you, room.seats.map((s) => [s.name, s.driver, s.kart, s.gear, s.kit])]);
     this.fresh = true;
     this.fx.clear();
     for (const q of this.blocks.values()) this.scene.remove(q.g);
@@ -186,8 +188,8 @@ export class RaceView {
     this.key = key;
     this.rigs = room.seats.map((seat, i) => {
       const color = colorOf(room, i);
-      const kart = new Kart(seat.driver, color);
-      const mat = new THREE.MeshPhysicalMaterial({ color: ROPES[seat.driver], roughness: 0.35, clearcoat: 0.6 });
+      const kart = new Kart(seat, color, seat.slot + 1);
+      const mat = new THREE.MeshPhysicalMaterial({ color: DRIVERS[seat.driver].rope, roughness: 0.35, clearcoat: 0.6 });
       const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1, 8), mat);
       const tip = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 10), mat);
       rope.visible = tip.visible = false;
@@ -201,7 +203,7 @@ export class RaceView {
       bubble.visible = false;
       kart.root.add(bubble);
       this.scene.add(kart.root, rope, tip);
-      return { kart, rope, tip, label: tag, color, bumpAt: world.tick, hop: 0, hopV: 0, drift: 0, dead: 0, pitch: 0, hook: 0, bubble, usedAt: world.tick, item: 0, spin: 0, size: 1 };
+      return { kart, rope, tip, label: tag, color, bumpAt: world.tick, hop: 0, hopV: 0, drift: 0, dead: 0, pitch: 0, hook: 0, bubble, usedAt: world.tick, item: 0, spin: 0, size: 1, hit: 0 };
     });
     this.show(true);
   }
@@ -221,9 +223,8 @@ export class RaceView {
   private clear(): void {
     for (const r of this.rigs) {
       this.scene.remove(r.kart.root, r.rope, r.tip);
-      r.kart.root.traverse((o) => {
-        if (o instanceof THREE.Mesh && o.geometry !== this.ball) (o.geometry as THREE.BufferGeometry).dispose();
-      });
+      r.bubble.removeFromParent();
+      r.kart.dispose();
       r.label?.material.map?.dispose();
     }
     this.rigs = [];
@@ -254,6 +255,7 @@ export class RaceView {
         const late = w.tick - c.bumpAt < 12;
         r.bumpAt = c.bumpAt + 10;
         if (late) {
+          r.hit = Math.min(1, c.bump / 9);
           r.hopV = Math.min(4, 1 + c.bump * 0.2);
           if (c.bump > 3) this.fx.burst(a.set(p.x, p.y + 0.7, p.z), c.bump > 12 ? 0xc98a55 : 0xffe07a, c.bump > 12 ? 14 : 6, 6, 0.28);
           if (i === me) this.shake = Math.min(1, this.shake + c.bump * 0.05);
@@ -278,7 +280,8 @@ export class RaceView {
       root.scale.setScalar(r.size);
       this.items(w, r, i, me, p, near);
       const push = c.boosting > 0 || c.mini > 0;
-      r.kart.update(dt, { steer: c.st, speed, drift: c.drift, boost: push });
+      r.kart.update(dt, { steer: c.st, speed, drift: c.drift, boost: push, bump: Math.max(r.hit, c.spin ? 1 : 0), cheer: c.done > 0 });
+      r.hit = 0;
 
       const fx = Math.sin(p.yaw);
       const fz = Math.cos(p.yaw);

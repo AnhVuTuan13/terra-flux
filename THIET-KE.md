@@ -2,7 +2,9 @@
 
 - Đua xe đối kháng 3D trên web, chơi qua mạng. Không dùng chủ đề thần thoại Việt.
 - Hình ảnh: hoạt hình ngộ nghĩnh, chất nhựa đồ chơi, màu tươi. Mọi mô hình dựng bằng mã.
-- Xe: khung ống nhỏ bốn bánh. Người lái: ếch, cáo, tê tê, cá nóc.
+- Hai bộ sưu tập độc lập, phối tự do: chín nhân vật và năm xe, cộng phụ kiện nhân vật và phụ kiện xe. Chỉ đổi vẻ ngoài, không đổi tốc độ hay va chạm.
+- Khi đua chỉ thấy phía sau, nên dáng nhìn từ sau (đuôi, mai, giáp, tai) phải nhận ra ngay từng con.
+- Màu khung xe là màu đội; màu nhân vật giữ nguyên để nhận dạng.
 - Tối đa **8 người** mỗi trận. Máy là tùy chọn: chủ phòng thêm hoặc bỏ máy ở từng chỗ; không có máy, đua một mình hay hai người đều được.
 - Xe luôn tự chạy tới, chỉ cần phanh. Tay trái: A D lái, W tăng tốc, Shift hoặc Cách drift, S phanh tay. Tay phải: K dùng đồ, L móc.
 - Mười hai bản đồ, ba nhóm: bốn mùa; địa hình (đồi núi, biển hồ, bầu trời, rừng, sa mạc); lễ hội và tương lai (Tết Nguyên Đán, Halloween, thành phố tương lai). Mỗi bản đồ có chướng ngại, thử thách và lợi thế riêng.

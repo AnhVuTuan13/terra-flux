@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import type { ClientMsg, Packed, RoomInfo, RoomRow, ServerMsg } from '../shared/net.ts';
+import { parse } from '../server/room.ts';
 import { startServer, type Running } from '../server/server.ts';
+
+const LOOK = { driver: 'cao', kart: 'trail', gear: 'winter', kit: 'tet' } as const;
 
 let server: Running;
 beforeAll(async () => {
@@ -47,7 +50,7 @@ const until = async (f: () => boolean): Promise<void> => {
 async function join(name: string, code?: string, more: Partial<Extract<ClientMsg, { t: 'hello' }>> = {}, port = server.port): Promise<Client> {
   const c = new Client(port);
   await c.open();
-  c.say({ t: 'hello', name, driver: 'cao', ...(code && { join: code }), ...more });
+  c.say({ t: 'hello', name, ...LOOK, ...(code && { join: code }), ...more });
   await until(() => !!c.room || !!c.err);
   return c;
 }
@@ -129,7 +132,7 @@ it('không thêm máy thì chỉ có người đua; thêm và bỏ máy theo ý 
 it('đua ngay một mình thì vào trận luôn', async () => {
   const a = new Client();
   await a.open();
-  a.say({ t: 'hello', name: 'A', driver: 'ech', practice: true, bots: 3 });
+  a.say({ t: 'hello', name: 'A', ...LOOK, practice: true, bots: 3 });
   await until(() => !!a.world);
   expect(a.world!.c).toHaveLength(4);
   expect(a.room!.race).toBe(1);
@@ -206,4 +209,14 @@ it('phòng trống và phòng chờ tự đóng đúng hạn; phòng đang đua 
   await until(() => a.err.includes('tự đóng'));
   expect((await rooms(at)).map((r) => r.name)).toEqual(['Đua']);
   await quick.close();
+});
+
+it('vẻ ngoài gửi tới mọi người; giá trị lạ thì về mặc định, nhân vật lạ thì bị bỏ', async () => {
+  const a = await join('A');
+  expect(a.room!.seats[a.room!.you]).toMatchObject(LOOK);
+  const b = await join('B', a.room!.code, { kart: 'xe tăng' as never, gear: 7 as never, kit: undefined, driver: 'rua' });
+  await until(() => a.room!.seats.filter((s) => s.kind === 'man').length === 2);
+  expect(a.room!.seats[1]).toMatchObject({ driver: 'rua', kart: 'classic', gear: 'racer', kit: 'none' });
+  expect(parse(JSON.stringify({ t: 'hello', name: 'C', driver: 'rồng' }))).toBeNull();
+  for (const c of [a, b]) c.ws.close();
 });

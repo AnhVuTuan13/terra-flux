@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import type { DriverId } from '../../shared/net.ts';
+import { DRIVER_IDS, GEAR_IDS, KART_IDS, KIT_IDS, type DriverId, type GearId, type KartId, type KitId, type Look } from '../../shared/net.ts';
+import { CARS } from './cars.ts';
 import { DRIVERS } from './drivers.ts';
+import { GEARS, KITS } from './gear.ts';
 import { Kart, type KartInput } from './kart.ts';
 
 const query = new URLSearchParams(location.search);
@@ -38,36 +40,61 @@ orbit.maxPolarAngle = 1.5;
 orbit.minDistance = 3;
 orbit.maxDistance = 20;
 
-const ids = Object.keys(DRIVERS) as DriverId[];
-const karts = ids.map((id, i) => {
-  const kart = new Kart(id);
-  kart.root.position.x = (1.5 - i) * 2.7;
-  kart.root.rotation.y = Number(query.get('yaw') ?? 0.5);
-  const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.85, 0.1, 48), new THREE.MeshStandardMaterial({ color: 0xfff6e2, roughness: 0.8 }));
-  pad.position.y = -0.05;
-  pad.receiveShadow = true;
-  kart.root.add(pad);
-  scene.add(kart.root);
-  return kart;
-});
+/** Mỗi trang bày cả một bộ sưu tập cạnh nhau. */
+type Page = 'driver' | 'kart' | 'gear' | 'kit';
+const PAGES: Record<Page, { label: string; ids: readonly string[]; name: (id: string) => string }> = {
+  driver: { label: 'Nhân vật', ids: DRIVER_IDS, name: (id) => DRIVERS[id as DriverId].name },
+  kart: { label: 'Xe', ids: KART_IDS, name: (id) => CARS[id as KartId].name },
+  gear: { label: 'Phụ kiện nhân vật', ids: GEAR_IDS, name: (id) => GEARS[id as GearId].name },
+  kit: { label: 'Phụ kiện xe', ids: KIT_IDS, name: (id) => KITS[id as KitId].name },
+};
+const COLORS = [0xffc414, 0x18b7a6, 0xf0433a, 0x3e8bff, 0xff7fb0, 0x8b5cf0, 0xff8a1f, 0x62c93a, 0xffc414];
+const base: Look = {
+  driver: (query.get('driver') as DriverId | null) ?? 'cao',
+  kart: (query.get('kart') as KartId | null) ?? 'classic',
+  gear: (query.get('gear') as GearId | null) ?? 'none',
+  kit: (query.get('kit') as KitId | null) ?? 'none',
+};
+let page = (query.get('page') as Page | null) ?? 'driver';
+let karts: Kart[] = [];
+let wide = 10;
+const yaw = Number(query.get('yaw') ?? 0.5);
+const STEP = 3;
+function lay(): void {
+  for (const k of karts) k.root.removeFromParent();
+  const ids = query.get('only')?.split(',') ?? PAGES[page].ids;
+  const cols = Number(query.get('cols') ?? (ids.length > 5 ? Math.ceil(ids.length / 2) : ids.length));
+  karts = ids.map((id, i) => {
+    const kart = new Kart({ ...base, [page]: id }, COLORS[i % 9]!, (i % 8) + 1);
+    const row = Math.floor(i / cols);
+    const n = Math.min(cols, ids.length - row * cols);
+    kart.root.position.set(((n - 1) / 2 - (i % cols)) * -STEP, 0, -row * 4.4);
+    kart.root.rotation.y = yaw;
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.85, 0.1, 48), new THREE.MeshStandardMaterial({ color: 0xfff6e2, roughness: 0.8 }));
+    pad.position.y = -0.05;
+    pad.receiveShadow = true;
+    kart.root.add(pad);
+    scene.add(kart.root);
+    return kart;
+  });
+  wide = cols * STEP;
+  frame();
+}
 
 const ACTS: Record<string, KartInput> = {
   'Đứng yên': { steer: 0, speed: 0, drift: 0, boost: false },
   'Chạy': { steer: 0, speed: 22, drift: 0, boost: false },
   'Drift': { steer: 1, speed: 22, drift: 1, boost: false },
   'Tăng tốc': { steer: 0, speed: 34, drift: 0, boost: true },
+  'Bị va': { steer: 0, speed: 6, drift: 0, boost: false, bump: 1 },
+  'Ăn mừng': { steer: 0, speed: 4, drift: 0, boost: false, cheer: true },
 };
 let act = query.get('act') ?? 'Chạy';
-let who = query.get('who') ?? 'all';
 
 function frame(): void {
-  const one = ids.indexOf(who as DriverId);
-  karts.forEach((k, i) => (k.root.visible = one < 0 || i === one));
-  const x = one < 0 ? 0 : karts[one]!.root.position.x;
-  orbit.target.set(x, 0.95, 0);
-  const wide = one < 0 ? 11.5 : 3.6;
-  const dist = wide / (2 * Math.tan((camera.fov * Math.PI) / 360) * Math.min(camera.aspect, one < 0 ? 9 : 1));
-  camera.position.set(x, 0.95 + dist * 0.24, dist);
+  orbit.target.set(0, 1, 0);
+  const dist = Math.max(wide / camera.aspect, 3.4) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+  camera.position.set(0, 1 + dist * Number(query.get('high') ?? 0.3), dist);
 }
 
 function buttons(host: string, items: [string, string][], current: () => string, pick: (k: string) => void): void {
@@ -85,9 +112,9 @@ function buttons(host: string, items: [string, string][], current: () => string,
   const sync = (): void => all.forEach(([k, b]) => b.setAttribute('aria-pressed', String(k === current())));
   sync();
 }
-buttons('#who', [['all', 'Cả bốn'], ...ids.map((i): [string, string] => [i, DRIVERS[i].name])], () => who, (k) => {
-  who = k;
-  frame();
+buttons('#who', (Object.keys(PAGES) as Page[]).map((k): [string, string] => [k, PAGES[k].label]), () => page, (k) => {
+  page = k as Page;
+  lay();
 });
 buttons('#act', Object.keys(ACTS).map((k): [string, string] => [k, k]), () => act, (k) => (act = k));
 
@@ -99,6 +126,7 @@ function resize(): void {
 }
 addEventListener('resize', resize);
 resize();
+lay();
 
 const still = query.has('still');
 const timer = new THREE.Timer();
@@ -114,5 +142,8 @@ renderer.setAnimationLoop(() => {
   }
   orbit.update();
   renderer.render(scene, camera);
-  if (++frames === 40) document.body.dataset.ready = '1';
+  if (++frames === 40) {
+    document.body.dataset.ready = '1';
+    document.body.dataset.info = JSON.stringify({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, karts: karts.length });
+  }
 });

@@ -43,14 +43,14 @@ export function pipe(parent: THREE.Object3D, mat: THREE.Material, pts: P[], r = 
     path.add(new THREE.QuadraticBezierCurve3(inn, p[k]!, out));
     from = out;
   }
-  add(parent, new THREE.TubeGeometry(path as unknown as THREE.Curve<THREE.Vector3>, Math.max(8, n * 7), r, 8, closed), mat);
+  add(parent, new THREE.TubeGeometry(path as unknown as THREE.Curve<THREE.Vector3>, n > 9 ? n * 3 : Math.max(8, n * 6), r, r < 0.03 ? 6 : 8, closed), mat);
   if (!closed) for (const e of [p[0]!, p[n - 1]!]) add(parent, new THREE.SphereGeometry(r, 10, 8), mat).position.copy(e);
 }
 
 const spheres = new Map<number, THREE.SphereGeometry>();
 /** Bi nhỏ dùng ít tam giác hơn. */
 function sphereFor(r: number): THREE.SphereGeometry {
-  const n = r < 0.06 ? 8 : r < 0.13 ? 12 : r < 0.25 ? 18 : 28;
+  const n = r < 0.06 ? 8 : r < 0.13 ? 12 : r < 0.25 ? 16 : 24;
   let g = spheres.get(n);
   if (!g) spheres.set(n, (g = new THREE.SphereGeometry(1, n, Math.round(n * 0.7))));
   return g;
@@ -65,7 +65,7 @@ export function ball(parent: THREE.Object3D, mat: THREE.Material, at: P, size: P
 }
 
 /** Khối tròn xoay quanh trục y theo các cặp [bán kính, cao]. */
-export function lathe(parent: THREE.Object3D, mat: THREE.Material, prof: [number, number][], seg = 32): THREE.Mesh {
+export function lathe(parent: THREE.Object3D, mat: THREE.Material, prof: [number, number][], seg = 26): THREE.Mesh {
   return add(parent, new THREE.LatheGeometry(prof.map(([x, y]) => new THREE.Vector2(x, y)), seg), mat);
 }
 

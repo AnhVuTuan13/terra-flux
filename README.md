@@ -1,6 +1,6 @@
 # TERRA-FLUX
 
-Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Xe khung ống nhỏ, tay đua là ếch, cáo, tê tê và cá nóc. Có mười hai bản đồ, mỗi trận ba vòng.
+Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Chín con vật ngộ nghĩnh lái năm kiểu xe đồ chơi. Có mười hai bản đồ, mỗi trận ba vòng.
 
 ## Chạy
 
@@ -14,7 +14,7 @@ npm start
 
 Mở http://127.0.0.1:8795. Muốn máy khác trong cùng mạng vào được thì đặt `HOST=0.0.0.0` trước khi chạy rồi mở bằng địa chỉ IP của máy chủ.
 
-Khi sửa mã: chạy `npm start` và `npm run dev`, mở http://127.0.0.1:5180. Trang `/garage.html` để xem mẫu xe.
+Khi sửa mã: chạy `npm start` và `npm run dev`, mở http://127.0.0.1:5180. Trang `/garage.html` bày cả bốn bộ sưu tập và mọi động tác.
 
 ## Điều khiển
 
@@ -43,6 +43,17 @@ Xe luôn tự chạy tới. Tay trái lái, tăng tốc, drift và phanh; tay ph
 | Sấm | làm chậm mọi đối thủ phía trước 2,5 giây | khiên |
 
 Dẫn đầu dễ ra đồ thủ, bị bỏ xa dễ ra đồ đuổi. Trúng đòn thì quay gần 1 giây rồi được miễn đòn 2 giây. Đồ không hại đồng đội. Tỉ lệ nằm ở `ODDS`, các số khác ở `TUNE` trong `shared/sim.ts`.
+
+## Nhân vật, xe và phụ kiện
+
+Chọn ở trang đầu, mục Tay đua và xe. Bốn bộ phối tự do với nhau và chỉ đổi vẻ ngoài: tốc độ, lái và va chạm của mọi xe như nhau.
+
+- **Nhân vật**: ếch, cáo, tê tê, cá nóc, thỏ, rùa, cánh cụt, gấu mèo, gấu trúc. Mỗi con có động tác riêng, như cá nóc phồng to khi tăng tốc, rùa rụt đầu khi bị va, cáo vẫy đuôi khi vào cua.
+- **Xe**: Terra Classic, Mini Monster, Flux Racer, Bubble Kart, Trail Explorer. Màu khung theo đội hoặc chỗ ngồi, số xe theo chỗ ngồi.
+- **Đồ nhân vật**: Racer, Tự nhiên, Speed, Monster, Explorer, Mùa đông, Tết, Halloween.
+- **Phụ kiện xe**: bốn mùa, Tết, Halloween; gắn được lên mọi xe.
+
+Thêm mẫu mới: khai báo id trong `shared/net.ts`, rồi dựng ở `drivers.ts` (nhân vật), `cars.ts` (xe) hoặc `gear.ts` (phụ kiện). Ghế, vô lăng và điểm gắn phụ kiện dùng chung một hệ tọa độ.
 
 ## Bản đồ
 

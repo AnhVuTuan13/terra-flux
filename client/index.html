@@ -15,8 +15,8 @@
   <h1>TERRA-FLUX</h1>
   <label>Tên của bạn <input id="name" maxlength="14" autocomplete="off"></label>
   <div class="field">
-    <span id="who-l">Chọn tay đua</span>
-    <div id="who" class="row" role="group" aria-labelledby="who-l"></div>
+    <span id="who-l">Tay đua và xe</span>
+    <button id="who" aria-describedby="who-l"><strong></strong><small></small><em>Đổi</em></button>
   </div>
   <div class="field">
     <span id="map-l">Bản đồ</span>
@@ -48,6 +48,13 @@
   <p id="note" role="status"></p>
   <ul id="list"></ul>
   <p id="empty">Đang tải danh sách phòng.</p>
+</section>
+<section id="dress" class="panel" aria-labelledby="dress-l" hidden>
+  <header><h2 id="dress-l">Chọn đồ</h2><button id="dice">Ngẫu nhiên</button></header>
+  <div id="tabs" class="small" role="group" aria-label="Bộ sưu tập"></div>
+  <div id="racks" role="group" aria-label="Các mẫu"></div>
+  <p>Chỉ đổi vẻ ngoài, xe nào cũng chạy như nhau.</p>
+  <div class="row"><button id="turn"></button><button id="dressed" class="big">Xong</button></div>
 </section>
 </main>
 
