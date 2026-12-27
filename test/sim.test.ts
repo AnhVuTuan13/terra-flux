@@ -68,7 +68,7 @@ describe.each(MAP_IDS)('đường đua %s', (id) => {
     };
     for (const c of T.crates) clear(c.s);
     for (const z of T.zones) clear(z.s, z.len);
-    for (const h of T.hazards) for (const s of [h.s, h.s + (h.run ?? 0)]) clear(s, h.len);
+    for (const h of T.hazards) if (h.hit !== 'lift') for (const s of [h.s, h.s + (h.run ?? 0)]) clear(s, h.len);
   });
   it('xe máy đua hết trận, có trúng chướng ngại nhưng không quá nhiều', () => {
     const w = createWorld([0, 1, 2, 3, 4, 5, 6, 7], id);
@@ -343,7 +343,7 @@ describe('chất riêng của từng bản đồ', () => {
     }
   });
   it('mây dông làm chậm chứ không quay xe', () => {
-    const c = meet('troi', 0).cars[0]!;
+    const c = meet('troi', trackOf('troi').hazards.findIndex((h) => h.look === 'cloud')).cars[0]!;
     expect(c.slow).toBeGreaterThan(0);
     expect(c.spin).toBe(0);
   });
@@ -355,6 +355,56 @@ describe('chất riêng của từng bản đồ', () => {
     w.tick = t;
     run(w, 20, GAS);
     expect(w.cars[0]!.d * q.side).toBeGreaterThan(1.5);
+  });
+  it('sóng chỉ xô ngang, dòng nước chỉ đẩy dọc; khiên đứng vững trước sóng', () => {
+    const T = trackOf('bien');
+    const ride = (s: number, d: number, tick: number, shield = 0): { v: number; side: number } => {
+      const w = at(s, 24, [0], d, 'bien');
+      w.tick = tick;
+      w.cars[0]!.shield = shield;
+      run(w, 25, GAS);
+      return { v: speedOf(w.cars[0]!), side: w.cars[0]!.d - d };
+    };
+    const plain = ride(30, 0, 60 * 5);
+    const i = T.hazards.findIndex((h) => h.look === 'surge');
+    const t = hotAt('bien', i);
+    const q = spotAt(T, T.hazards[i]!, i, t)!;
+    const wave = ride(q.s + 4, -q.side * 4, t);
+    expect(wave.side * q.side).toBeGreaterThan(3.5);
+    expect(Math.abs(wave.v - plain.v)).toBeLessThan(1);
+    expect(Math.abs(ride(q.s + 4, -q.side * 4, t, 300).side)).toBeLessThan(1);
+    const z = T.zones.find((k) => k.kind === 'flow' && k.len > 20)!;
+    const flow = ride(z.s - z.len + 1, z.d, 0);
+    expect(flow.v).toBeGreaterThan(plain.v + 2.5);
+    expect(Math.abs(flow.side)).toBeLessThan(1.2);
+  });
+  it('dòng xoáy: tâm làm quay xe, mép phía tim đường thì đẩy xe đi', () => {
+    const T = trackOf('bien');
+    for (const z of T.zones.filter((k) => k.kind === 'swirl')) {
+      const mid = at(z.s - 1, 15, [0], z.d, 'bien');
+      run(mid, 8, GAS);
+      expect(mid.cars[0]!.spin).toBeGreaterThan(0);
+      const rim = (d: number): number => {
+        const w = at(z.s - 2, 20, [0], d, 'bien');
+        w.cars[0]!.safe = 99;
+        run(w, 9, GAS);
+        return speedOf(w.cars[0]!);
+      };
+      expect(rim(z.d - Math.sign(z.d) * 2.6)).toBeGreaterThan(rim(z.d + Math.sign(z.d) * 2.6) + 0.5);
+    }
+  });
+  it('đường phao nhấp nhô theo sóng và không có rào', () => {
+    const T = trackOf('bien');
+    const s = 0.505 * T.length;
+    const w = at(s, 0, [0], 0, 'bien');
+    const ys: number[] = [];
+    for (let i = 0; i < 160; i++) {
+      run(w, 1, BRAKE);
+      Object.assign(w.cars[0]!, { vx: 0, vz: 0 });
+      ys.push(w.cars[0]!.y);
+    }
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.4);
+    expect(T.isOpen(s)).toBe(true);
   });
   it('băng trơn hơn đường thường, drift trên băng nạp nhiều hơn', () => {
     const slide = (s: number): number => {
@@ -410,6 +460,69 @@ describe('chất riêng của từng bản đồ', () => {
     };
     expect(fall(a * T.length + 5)).toBe(true);
     expect(fall(30)).toBe(false);
+  });
+  /** Lao vào vực thứ g của Bầu trời; trả về có qua được không. */
+  const jump = (g: number, v: number, btn: (left: number) => number, tick: number): { ok: boolean; isle: boolean; leap: boolean } => {
+    const T = trackOf('troi');
+    const q = T.gaps[g]!;
+    const w = at(q.from - 16, v, [0], 0, 'troi');
+    w.tick = tick;
+    const c = w.cars[0]!;
+    c.flux = 100;
+    let isle = false;
+    for (let i = 0; i < 300 && !c.dead && T.along(c.s, q.to + 4) < 0; i++) {
+      run(w, 1, btn(T.along(q.from, c.s)));
+      isle ||= c.ground > 0 && T.inGap(c.s);
+    }
+    return { ok: !c.dead, isle, leap: c.leap > 0 };
+  };
+  it('nhảy chuẩn: cùng tốc độ, bấm đúng vạch thì qua vực, bấm sớm thì rơi', () => {
+    const T = trackOf('troi');
+    const tick = [...Array(600).keys()].find((t) => Math.abs(T.isleAt(0, t + 60).d) > 4.1 && Math.abs(T.isleAt(0, t + 75).d) > 4)!;
+    const early = jump(1, 33, () => GAS | BOOST, tick);
+    const good = jump(1, 33, (left) => (left < 8 ? GAS | BOOST : GAS), tick);
+    expect(early).toMatchObject({ ok: false, leap: false });
+    expect(good).toMatchObject({ ok: true, leap: true });
+  });
+  it('đảo bay và luồng khí giúp qua vực nếu đến đúng lúc', () => {
+    const tries = (g: number): ReturnType<typeof jump>[] => Array.from({ length: 24 }, (_, i) => jump(g, 30, () => GAS, i * 13));
+    const isle = tries(1);
+    expect(isle.some((q) => q.ok && q.isle)).toBe(true);
+    expect(isle.some((q) => !q.ok)).toBe(true);
+    expect(isle.filter((q) => q.ok).every((q) => q.isle)).toBe(true);
+    const air = tries(0);
+    expect(air.some((q) => q.ok)).toBe(true);
+    expect(air.some((q) => !q.ok)).toBe(true);
+  });
+  it('đường tắt trên mây: luồng khí đưa lên, đi nhanh hơn đường chính, trượt khỏi mây thì về đầu', () => {
+    const T = trackOf('troi');
+    T.cuts.forEach((q, n) => {
+      const i = T.hazards.findIndex((h) => h.hit === 'lift' && Math.abs(T.along(h.s, q.from) + 27) < 3);
+      const t = hotAt('troi', i);
+      const w = at(T.hazards[i]!.s - 4, 29, [0], 0, 'troi');
+      w.tick = t;
+      const c = w.cars[0]!;
+      let ticks = 0;
+      const start = c.prog;
+      for (; ticks < 600 && T.along(c.s, q.to) < 0; ticks++) {
+        if (c.cut) expect(c.cut).toBe(n + 1);
+        const p = c.cut > 0 ? q.at((c.s - q.from) / (q.to - q.from) + 0.1) : T.pointAt(c.s + 10);
+        const want = Math.atan2(p.x - c.x, p.z - c.z) - c.yaw;
+        run(w, 1, GAS, Math.max(-1, Math.min(1, -3 * Math.atan2(Math.sin(want), Math.cos(want)))));
+      }
+      expect(c.dead).toBe(0);
+      expect(c.prog - start).toBeGreaterThan(q.to - q.from);
+      // Đi đường chính hết quãng này phải mất nhiều hơn ở cùng tốc độ.
+      expect(ticks / 60).toBeLessThan((c.prog - start) / 30 - 0.5);
+      const off = at(q.from + 20, 25, [0], 0, 'troi');
+      const o = off.cars[0]!;
+      const p = q.at(0.4, 7);
+      Object.assign(o, { cut: n + 1, s: q.from + 0.4 * (q.to - q.from), x: p.x, y: p.y, z: p.z, d: 7, ground: 0, prog: 500 });
+      for (let k = 0; k < 300 && (o.cut || o.dead); k++) run(off, 1, GAS);
+      expect(o.cut).toBe(0);
+      expect(o.prog).toBeLessThan(480);
+      expect(Math.abs(T.along(o.s, q.from))).toBeLessThan(8);
+    });
   });
   it('lì xì cho Flux và phóng nhanh; sao chỉ có ban đêm; kẹo thường tốt, đôi khi chậm', () => {
     const grab = (id: MapId, tick: number): World['cars'][number] => {

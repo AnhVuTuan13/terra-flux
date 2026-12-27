@@ -51,8 +51,8 @@ export function think(w: World, slot: number, skill: number, ease = false): void
   for (const z of T.zones) {
     // Vùng tốt thì ghé, vũng nước thì tránh.
     const gap = T.along(z.s, c.s);
-    if (gap < -z.len || gap > 38 || !on(z.when) || dice(slot, z.s) > 0.35 + skill * 0.6) continue;
-    if (z.kind === 'mud') lane = Math.abs(lane - z.d) < z.wide + 1 ? z.d - Math.sign(z.d || 1) * (z.wide + 2) : lane;
+    if (gap < -z.len || gap > 38 || !on(z.when) || (z.kind !== 'swirl' && dice(slot, z.s) > 0.35 + skill * 0.6)) continue;
+    if (z.kind === 'mud' || z.kind === 'swirl') lane = Math.abs(lane - z.d) < z.wide + 1 ? z.d - Math.sign(z.d || 1) * (z.wide + 2) : lane;
     else if (z.kind !== 'ice') lane = z.d;
   }
   {
@@ -70,9 +70,21 @@ export function think(w: World, slot: number, skill: number, ease = false): void
     const gap = T.along(b.s, c.s);
     if (b.team !== c.team && gap > 0 && gap < 26 && Math.abs(b.d - lane) < 4.6 && dice(slot, b.id) < 0.45 + skill * 0.4) lane = b.d > 0 ? b.d - 5.2 : b.d + 5.2;
   }
+  let climb = false;
   // Chướng ngại chạy theo đồng hồ, nên đoán được nó ở đâu khi mình tới nơi.
   T.hazards.forEach((h, i) => {
-    if (h.hit === 'push' || dice(slot, i + (beat >> 1) * 7) > 0.5 + skill * 0.45) return;
+    if (h.hit === 'push') return;
+    if (h.hit === 'lift') {
+      // Luồng khí: tới nơi mà nó đang thổi thì lao vào giữa.
+      const far = T.along(h.s, c.s);
+      if (far < -h.len! || far > 60 || dice(slot, i + (beat >> 2)) > skill) return;
+      if (spotAt(T, h, i, w.tick + Math.round((Math.max(0, far) / Math.max(16, v)) * 60))?.hot) {
+        lane = h.d!;
+        climb = far > 4 && !T.inGap(T.wrap(h.s));
+      }
+      return;
+    }
+    if (dice(slot, i + (beat >> 1) * 7) > 0.5 + skill * 0.45) return;
     let when = Math.max(0, T.along(h.s, c.s)) / Math.max(12, v);
     // Vật lăn ngược chiều thì gặp nhau sớm hơn.
     if (h.kind === 'roll') {
@@ -87,11 +99,19 @@ export function think(w: World, slot: number, skill: number, ease = false): void
   });
   const open = T.isOpen(T.wrap(c.s)) || T.isOpen(T.wrap(c.s + 22));
   if (open) lane = clamp(lane, -3, 3);
-  const p = T.pointAt(c.s + look, clamp(lane, -5.5, 5.5));
+  const toGap = T.gapAhead(c.s);
+  // Thiếu Flux để bay hết vực thì nhắm đảo trôi.
+  if (c.flux < 25) T.def.isles?.forEach((_, i) => {
+    const far = T.along(T.isleAt(i, 0).s, c.s);
+    if (far > 0 && far < 60) lane = T.isleAt(i, w.tick + Math.round((far / Math.max(16, v)) * 60)).d;
+  });
+  const cut = c.cut > 0 ? T.cuts[c.cut - 1]! : null;
+  const t1 = cut ? (c.s - cut.from) / (cut.to - cut.from) + look / cut.len : 0;
+  const p = cut && t1 < 1 ? cut.at(t1) : T.pointAt(cut ? cut.to + (t1 - 1) * cut.len : c.s + look, clamp(lane, -5.5, 5.5));
   const want = clamp(angle(Math.atan2(p.x - c.x, p.z - c.z) - c.yaw) * 3.4, -2.4, 2.4);
   const side = -Math.sign(want);
   let btn = 0;
-  const bend = Math.abs(T.pointAt(c.s + 10).k) > 1 / 34;
+  const bend = !cut && Math.abs(T.pointAt(c.s + 10).k) > 1 / 34;
   let steer: number;
   if (c.drift) {
     steer = (clamp((-want * c.drift - TUNE.driftTurn) / TUNE.driftBend, -1, 1)) * c.drift;
@@ -107,7 +127,6 @@ export function think(w: World, slot: number, skill: number, ease = false): void
   if (v < 8 && Math.abs(want) > 1.6) btn |= GAS;
 
   const t = hookTarget(w, slot);
-  const toGap = T.gapAhead(c.s);
   if (c.hook) btn |= HOOK;
   else if (t?.hook === 1) {
     if (T.anchors[t.id]!.kind === 'sky' ? dice(slot, beat) < 0.6 || c.flux < 25 : dice(slot, beat + 9) < 0.25 + skill * 0.4) btn |= HOOK;
@@ -115,6 +134,14 @@ export function think(w: World, slot: number, skill: number, ease = false): void
 
   const near = toGap < 34;
   if (near ? c.flux > 8 : !ease && !ahead.k && !bend && (c.boosting ? c.flux > 20 : c.flux > 62)) btn |= BOOST;
+  // Trên mây không có rào: chạy vừa phải.
+  if (cut) btn = v < 31 ? btn & ~BOOST : 0;
+  if (climb && c.flux > 8 && v < 36) btn |= BOOST;
+  // Tay lái khá thì nhả ra rồi bấm lại đúng vạch để nhảy chuẩn.
+  if (T.def.leap && toGap < 15 && dice(slot, beat >> 2) < skill * 0.8) {
+    if (toGap > TUNE.leapZone - 1) btn &= ~BOOST;
+    else btn |= BOOST;
+  }
   // Cầm quá lâu mà chưa có dịp thì cứ dùng.
   if (c.item && w.tick > c.itemAt + 20 && w.tick % 24 === slot * 3 && dice(slot, w.tick) < 0.35 + skill * 0.5 && (w.tick > c.itemAt + 720 || useful(w, slot, bend))) btn |= ITEM;
   c.steer = Math.round(steer * 100) / 100;

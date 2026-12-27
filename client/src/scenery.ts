@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { weatherAt } from '../../shared/hazards.ts';
+import { TUNE } from '../../shared/sim.ts';
 import type { MapId } from '../../shared/maps.ts';
-import { HALF_WIDTH, trackOf, type Track } from '../../shared/track.ts';
+import { Cut, HALF_WIDTH, trackOf, type Track } from '../../shared/track.ts';
 import { merge, tint } from './bake.ts';
 import { blob, cone, cyl, glow, M, orb, plant, toy, turn, type Prop } from './props.ts';
 import { Air, Sky } from './sky.ts';
@@ -57,11 +58,13 @@ class Land {
     const T = this.T;
     let d2 = Infinity;
     let y = 0;
+    let s = 0;
     for (const p of this.coarse) {
       const q = (p.x - x) ** 2 + (p.z - z) ** 2;
       if (q < d2) {
         d2 = q;
         y = p.y;
+        s = p.s;
       }
     }
     const d = Math.sqrt(d2);
@@ -70,6 +73,11 @@ class Land {
     if (this.look.land === 'sea') h = y - 0.4 + (SEA - 3 - y) * smooth(11, 24 + bump * 9, d) + smooth(60, 85, d) * smooth(0.95, 1.3, bump) * 9;
     else h = y - 0.4 + smooth(15, 75, d) * bump * this.look.relief - smooth(10, 26, d) * y * 0.25;
     let dig = 0;
+    // Dưới đường phao là nước, không phải bãi cát.
+    for (const [a, b] of T.def.float ?? []) {
+      const k = smooth(-3, 6, Math.min(s - a * T.length, b * T.length - s));
+      h += (SEA - 3 - h) * k;
+    }
     for (const g of T.gaps) {
       const m = T.pointAt(g.mid);
       const half = (g.to - g.from) / 2;
@@ -153,7 +161,7 @@ function road(T: Track, look: Theme): THREE.Mesh {
   for (let i = 0; i < n; i++) {
     let s0 = (i * L) / n;
     let s1 = ((i + 1) * L) / n;
-    if (T.gaps.some((g) => s0 > g.from && s1 < g.to)) continue;
+    if (T.gaps.some((g) => s0 > g.from && s1 < g.to) || T.def.float?.some(([a, b]) => s0 > a * L && s1 < b * L)) continue;
     for (const g of T.gaps) {
       if (s1 > g.from && s0 < g.from) s1 = g.from - 0.001;
       if (s0 < g.to && s1 > g.to) s0 = g.to + 0.001;
@@ -176,6 +184,8 @@ function road(T: Track, look: Theme): THREE.Mesh {
   }
   // Vạch xuất phát ca rô.
   for (let a = 0; a < 2; a++) for (let b = 0; b < 14; b++) quad(a, a + 1, W - 0.9 - b * 1.015, 0.02, W - 0.9 - (b + 1) * 1.015, 0.02, (a + b) % 2 ? 0x1c1f2c : 0xffffff);
+  // Vạch nhảy chuẩn: xanh lục, ngay trước mép vực.
+  if (T.def.leap) for (const g of T.gaps) for (let k = 0; k < 6; k++) quad(g.from - TUNE.leapZone + (k * TUNE.leapZone) / 6, g.from - TUNE.leapZone + ((k + 0.7) * TUNE.leapZone) / 6, W - 1, 0.025, -W + 1, 0.025, 0x2fe08a);
   // Mũi tên trên dốc trước vực.
   for (const from of T.gaps.flatMap((g) => [0, 1, 2, 3].map((k) => g.from - 24 + k * 6))) {
     const s = from;
@@ -292,6 +302,29 @@ function plants(land: Land): THREE.Object3D[] {
   return look.plants.flatMap(([id], i) => spread(plant(id), lists[i]!));
 }
 
+/** Mặt đường tắt: dải mây phẳng có vạch chỉ lối. */
+function cloudRoad(q: Cut): THREE.Mesh {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const c = new THREE.Color();
+  const n = Math.round(q.len / 1.5);
+  for (let i = 0; i < n; i++) {
+    for (const [a, b, y, color] of [[-Cut.WIDE, Cut.WIDE, -0.03, i % 6 < 3 ? 0xffffff : 0xeef4ff], [-Cut.WIDE, -Cut.WIDE + 0.5, 0, 0xffa6d2], [Cut.WIDE - 0.5, Cut.WIDE, 0, 0xffa6d2], ...(i % 4 < 2 ? [[-0.2, 0.2, 0, 0x7fc8ff]] : [])] as [number, number, number, number][]) {
+      const [e, f, g, h] = [q.at(i / n, a), q.at((i + 1) / n, a), q.at((i + 1) / n, b), q.at(i / n, b)];
+      for (const p of [e, f, g, e, g, h]) pos.push(p.x, p.y + y, p.z);
+      c.set(color);
+      for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
+  m.receiveShadow = true;
+  return m;
+}
+
 /** Cảnh lớn chỉ có ở riêng một bản đồ. */
 function landmarks(land: Land): THREE.Object3D[] {
   const { T, look } = land;
@@ -332,6 +365,18 @@ function landmarks(land: Land): THREE.Object3D[] {
         const r = 2.4 + rnd() * 1.8;
         puffs.push({ m: M(p.x, p.y - 2.2 - r * 0.62, p.z, r, r * 0.72, r) });
       }
+    }
+    for (const q of T.cuts) {
+      for (let m = 0; m < q.len; m += 2.1) {
+        for (const side of [-1, 1]) {
+          const r = 1.7 + rnd() * 0.9;
+          const p = q.at(m / q.len, side * (Cut.WIDE + 0.5 + rnd() * 0.5));
+          puffs.push({ m: M(p.x, p.y - r * 0.6, p.z, r, r * 0.72, r) });
+        }
+        const p = q.at(m / q.len, (rnd() - 0.5) * 3);
+        puffs.push({ m: M(p.x, p.y - 1.5, p.z, 2.4, 1.3, 2.4) });
+      }
+      out.push(cloudRoad(q));
     }
     for (let i = 0; i < 420; i++) {
       const w = rnd() * 6.283;

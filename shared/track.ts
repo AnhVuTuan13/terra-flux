@@ -34,6 +34,68 @@ export interface Point {
   yaw: number;
   k: number;
 }
+/** Đường tắt trên mây: cung Bezier giữa hai điểm của đường chính, cao hơn mặt đường. */
+export class Cut {
+  static readonly WIDE = 4;
+  readonly from: number;
+  readonly to: number;
+  readonly len: number;
+  private readonly pts: { x: number; z: number; yaw: number; y: number }[] = [];
+
+  constructor(from: number, to: number, a: Point, b: Point, bend: number, high: number) {
+    this.from = from;
+    this.to = to;
+    const px = [a.x, a.x + Math.sin(a.yaw) * bend, b.x - Math.sin(b.yaw) * bend, b.x];
+    const pz = [a.z, a.z + Math.cos(a.yaw) * bend, b.z - Math.cos(b.yaw) * bend, b.z];
+    const at = (t: number): [number, number] => {
+      const u = 1 - t;
+      const k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+      return [k.reduce((n, q, i) => n + q * px[i]!, 0), k.reduce((n, q, i) => n + q * pz[i]!, 0)];
+    };
+    // Chia đều theo chiều dài để đi hết đoạn nào cũng tốn thời gian như nhau.
+    const fine = Array.from({ length: 401 }, (_, i) => at(i / 400));
+    const run = [0];
+    for (let i = 1; i < fine.length; i++) run.push(run[i - 1]! + Math.hypot(fine[i]![0] - fine[i - 1]![0], fine[i]![1] - fine[i - 1]![1]));
+    this.len = run.at(-1)!;
+    const n = Math.round(this.len);
+    let j = 0;
+    for (let i = 0; i <= n; i++) {
+      const want = (i / n) * this.len;
+      while (j < 399 && run[j + 1]! < want) j++;
+      const k = (want - run[j]!) / (run[j + 1]! - run[j]!);
+      const [p, q] = [fine[j]!, fine[j + 1]!];
+      const t = i / n;
+      // Về cuối thì hạ xuống sát mặt đường.
+      const drop = Math.max(0, (t - 0.55) / 0.45);
+      this.pts.push({ x: p[0] + (q[0] - p[0]) * k, z: p[1] + (q[1] - p[1]) * k, yaw: Math.atan2(q[0] - p[0], q[1] - p[1]), y: a.y + (b.y - a.y) * t + high * (1 - drop * drop * (3 - 2 * drop)) + 0.25 });
+    }
+  }
+  /** t từ 0 tới 1 dọc đường tắt. */
+  at(t: number, d = 0): Point {
+    const n = this.pts.length - 1;
+    const u = Math.min(n - 1e-6, Math.max(0, t * n));
+    const i = Math.floor(u);
+    const [a, b] = [this.pts[i]!, this.pts[i + 1]!];
+    const k = u - i;
+    const turn = b.yaw - a.yaw;
+    const yaw = a.yaw + (turn - Math.round(turn / (2 * Math.PI)) * 2 * Math.PI) * k;
+    return { x: a.x + (b.x - a.x) * k - Math.cos(yaw) * d, z: a.z + (b.z - a.z) * k + Math.sin(yaw) * d, y: a.y + (b.y - a.y) * k, yaw, k: 0 };
+  }
+  /** t có thể ra ngoài 0..1 khi xe đã qua đầu bên kia. */
+  locate(x: number, z: number): { t: number; d: number } {
+    const n = this.pts.length - 1;
+    let best = Infinity;
+    let i = 0;
+    this.pts.forEach((p, j) => {
+      const q = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (q < best) [best, i] = [q, j];
+    });
+    const p = this.pts[i]!;
+    const dx = x - p.x;
+    const dz = z - p.z;
+    return { t: (i + dx * Math.sin(p.yaw) + dz * Math.cos(p.yaw)) / n, d: -dx * Math.cos(p.yaw) + dz * Math.sin(p.yaw) };
+  }
+}
 interface Sample {
   x: number;
   z: number;
@@ -84,6 +146,7 @@ export class Track {
   readonly crates: Crate[];
   readonly hazards: Placed<Hazard>[];
   readonly zones: Placed<Zone>[];
+  readonly cuts: Cut[];
   /** Tổng thời gian một vòng thời tiết, tính bằng tick. */
   readonly cycle: number;
   private readonly samples: Sample[] = [];
@@ -124,7 +187,7 @@ export class Track {
     }
     for (const g of this.gaps) {
       const m = this.pointAt(g.mid);
-      this.anchors.push({ x: m.x, y: this.hill(g.mid) + 12, z: m.z, kind: 'sky', from: g.from - 24, to: g.to + 1, r: 0 });
+      this.anchors.push({ x: m.x, y: this.hill(g.mid) + 12, z: m.z, kind: 'sky', from: def.leap ? g.mid - 11 : g.from - 24, to: g.to + 1, r: 0 });
     }
     this.crates = [
       ...def.crates.flatMap((u) => [-5, -2.5, 0, 2.5, 5].map((d) => ({ s: u * L, d, treat: false }))),
@@ -132,6 +195,7 @@ export class Track {
     ];
     this.hazards = def.hazards.map((h) => ({ ...h, s: h.u * L }));
     this.zones = def.zones.map((h) => ({ ...h, s: h.u * L }));
+    this.cuts = (def.cuts ?? []).map((c) => new Cut(c.from * L, c.to * L, this.pointAt(c.from * L), this.pointAt(c.to * L), c.bend, c.high));
     this.cycle = def.phases.reduce((t, p) => t + p.sec * 60, 0);
   }
 
@@ -178,6 +242,20 @@ export class Track {
       if (k > 0 && k <= 1) y += RAMP.h * k * k;
     }
     return y;
+  }
+  /** Đường phao: độ nhấp nhô (mét) và sức đung đưa ngang (0..1) lúc này; 0 ở đường thường. */
+  bob(s: number, tick: number): { y: number; sway: number } {
+    const u = s / this.length;
+    const f = this.def.float?.find(([a, b]) => u > a && u < b);
+    if (!f) return { y: 0, sway: 0 };
+    const k = Math.min(1, (Math.min(u - f[0], f[1] - u) * this.length) / 9);
+    return { y: Math.sin(s * 0.21 - tick * 0.045) * 0.3 * k, sway: Math.sin(tick * 0.032) * k };
+  }
+  /** Đảo trôi trong vực. */
+  isleAt(i: number, tick: number): { s: number; d: number; y: number; len: number; wide: number } {
+    const q = this.def.isles![i]!;
+    const g = this.gaps[q.gap]!;
+    return { s: g.from + q.at, d: Math.sin((tick / 60 / q.every) * 2 * Math.PI) * q.sway, y: this.roadY(g.to + 1) + 0.8, len: q.len, wide: q.wide };
   }
   /** Điểm trên đường, lệch d mét sang phải tim đường. */
   pointAt(s: number, d = 0): Point {

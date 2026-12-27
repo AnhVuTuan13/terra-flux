@@ -204,6 +204,7 @@ export function creature(look: Look): Prop {
           ...Array.from({ length: 22 }, (_, i) => tint(cyl(0.1, 0.1, 0.52, 8), i % 5 ? 0xe3342f : 0xffd23f, M(i % 2 ? 0.27 : -0.27, 0.2, -0.95 + (i / 21) * 1.9, 1, 1, 0.11, 0, 0, Math.PI / 2))),
         ]),
       };
+    case 'surge':
     case 'wave': {
       const s = new THREE.Shape();
       s.moveTo(-3.4, 0);
@@ -212,8 +213,13 @@ export function creature(look: Look): Prop {
       s.bezierCurveTo(0.5, 1.4, 0.7, 0.4, 1.5, 0);
       const body = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false, curveSegments: 10 });
       body.translate(0, 0, -0.5);
-      return { solid: merge([tint(body, 0x2fc3e6), ...Array.from({ length: 15 }, (_, i) => tint(lump, 0xffffff, M(1.15 + (i % 3) * 0.2, 2.65 + (i % 2) * 0.35, -0.5 + (i + 0.5) / 15, 0.62, 0.5, 0.045)))]) };
+      const big = look === 'surge';
+      if (big) body.scale(1.5, 1.75, 1);
+      return { solid: merge([tint(body, big ? 0x1478b8 : 0x2fc3e6), ...Array.from({ length: 15 }, (_, i) => tint(lump, 0xffffff, M((1.15 + (i % 3) * 0.2) * (big ? 1.5 : 1), (2.65 + (i % 2) * 0.35) * (big ? 1.75 : 1), -0.5 + (i + 0.5) / 15, 0.62, 0.5, 0.045)))]) };
     }
+    case 'draft':
+      // Bốn vòng gió xếp chồng.
+      return { glow: merge([0, 1, 2, 3].flatMap((i) => [tint(new THREE.TorusGeometry(1 - i * 0.1, 0.1, 6, 28), i % 2 ? 0xffffff : 0x1f9cf0, M(0, i * 1.7, 0, 1, 1, 1, 0, Math.PI / 2))])) };
     case 'bolt': {
       const s = new THREE.Shape([[0, 0], [1.5, 4.2], [0.5, 4.2], [2.2, 9], [0.9, 9], [2.6, 15], [0.2, 15], [-1, 8], [0.3, 8], [-0.8, 3.6], [0.35, 3.6]].map(([x, y]) => new THREE.Vector2(x, y)));
       return { glow: tint(new THREE.ExtrudeGeometry(s, { depth: 0.4, bevelEnabled: false }), 0xfff3a0) };

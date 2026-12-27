@@ -55,8 +55,8 @@ Mỗi bản đồ có hình đường, chướng ngại và lợi thế riêng. 
 | Mùa thu | Gió lạ thổi dạt xe, lốc lá cuốn xe | Chạy xuôi gió thì nhanh hơn hẳn |
 | Mùa đông | Cầu tuyết lăn, đường đóng băng, một cái vực | Trên băng xe lướt nhanh, drift nạp Flux gấp đôi |
 | Đồi núi | Quái thú đập tay xuống đường, đá lăn, vực sâu | Dốc cao: đổ dốc nhanh hơn hẳn |
-| Biển hồ | Sóng xô ngang, cua bò, cầu gãy giữa biển | Dòng nước xiết đẩy xe đi nhanh |
-| Bầu trời | Nhiều quãng không rào, hai vực rộng, tối có mây dông | Nhảy xa vì nhẹ. Sáng có cầu vồng phóng, tối có sao nạp Flux |
+| Biển hồ | Sóng xô ngang, sóng lớn theo đợt, dòng xoáy, cua bò, đường phao không rào, cầu gãy | Dòng nước xanh đẩy xe đi tới; mép dòng xoáy phía giữa đường văng xe đi |
+| Bầu trời | Hai vực rất rộng phải căn lúc nhảy, nhiều quãng không rào, tối có mây dông | Luồng khí, đảo bay, hai đường tắt trên mây. Sáng có cầu vồng phóng, tối có sao nạp Flux |
 | Tết Nguyên Đán | Dây pháo nổ trên đường, múa lân đi ngang | Lì xì khắp đường: Flux và phóng nhanh |
 | Halloween | Ma bay ngang trong sương, bí ngô lăn, một cái vực | Kẹo hay ghẹo: phần lớn được phóng nhanh, đôi khi bị chậm |
 

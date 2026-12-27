@@ -6,6 +6,8 @@
 - Tối đa **8 người** mỗi trận. Máy là tùy chọn: chủ phòng thêm hoặc bỏ máy ở từng chỗ; không có máy, đua một mình hay hai người đều được.
 - Xe luôn tự chạy tới, chỉ cần phanh. Tay trái: A D lái, W tăng tốc, Shift hoặc Cách drift, S phanh tay. Tay phải: K dùng đồ, L móc.
 - Chín bản đồ: bốn mùa, đồi núi, biển hồ, bầu trời, Tết Nguyên Đán, Halloween. Mỗi bản đồ có chướng ngại, thử thách và lợi thế riêng.
+- Biển hồ, phân biệt hai loại nước: **sóng** là chướng ngại, có giờ, báo trước bằng nền cam và mũi tên ngang, chỉ xô ngang; khiên thì đứng vững. **Dòng nước** là lợi thế, luôn có, nền xanh và mũi tên dọc, chỉ đẩy xe đi tới. Cứ 18 giây biển lặng lại có 13 giây sóng lớn.
+- Bầu trời là bản đồ căn nhịp nhảy: bấm tăng tốc đúng vạch xanh lục trước mép vực thì nhảy cao hơn và được Flux; bóng bay qua vực chỉ móc được khi đang bay; luồng khí thổi rồi nghỉ; đảo bay trôi ngang ở vực thứ hai. Hai đường tắt trên mây chỉ lên được khi luồng khí đang thổi, trượt khỏi mây thì về lại đầu đường tắt.
 - Có danh sách phòng, phòng có thể đặt mật khẩu. Phòng trống giữ 3 phút, phòng chờ giữ 10 phút.
 - Đồ nhặt từ hộp quà trên đường, giống các game đua thú; cân bằng theo vị trí đang đua.
 

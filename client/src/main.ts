@@ -404,10 +404,12 @@ for (const [id, on] of [['fill', true], ['clear', false]] as const) {
 // ---------- Bản đồ nhỏ ----------
 const map = $<HTMLCanvasElement>('map').getContext('2d')!;
 let pts: { x: number; z: number; hole: boolean }[] = [];
+let lanes: { x: number; z: number }[][] = [];
 const box = { x0: 0, x1: 1, z0: 0, z1: 1 };
 let scale = 1;
 function measure(): void {
   pts = Array.from({ length: Math.ceil(T.length / 4) }, (_, i) => ({ ...T.pointAt(i * 4), hole: T.inGap(i * 4) }));
+  lanes = T.cuts.map((q) => Array.from({ length: 21 }, (_, i) => q.at(i / 20)));
   const xs = pts.map((p) => p.x);
   const zs = pts.map((p) => p.z);
   Object.assign(box, { x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) });
@@ -434,6 +436,16 @@ function drawMap(w: World, me: number): void {
     }
     map.stroke();
   }
+  // Đường tắt: nét đứt.
+  map.lineWidth = 6;
+  map.strokeStyle = '#ff8fc6';
+  map.setLineDash([9, 10]);
+  for (const l of lanes) {
+    map.beginPath();
+    for (const p of l) map.lineTo(px(p.x), pz(p.z));
+    map.stroke();
+  }
+  map.setLineDash([]);
   const dots = w.cars.map((c, i) => ({ c, i })).filter((q) => !retired(q.c)).sort((a, b) => Number(a.i === me) - Number(b.i === me));
   for (const { c, i } of dots) {
     map.beginPath();
@@ -450,6 +462,7 @@ function drawMap(w: World, me: number): void {
 let begin = false;
 let lastCount = 9;
 let lastLap = 0;
+let lastLeap = 0;
 let ended = false;
 const time = (ticks: number): string => {
   const s = ticks / 60;
@@ -498,9 +511,18 @@ function hud(w: World, me: number): void {
   $('where').textContent = phase.name ? `${T.def.name} · ${phase.name} ${Math.ceil(air.left / 60)}` : T.def.name;
   if (phase.name && air.t < 3 && w.tick > w.go) say(phase.note, false, 2600);
   let hint = '';
+  const tip = view.nature.tip(w, me);
+  if (c.leap > lastLeap) {
+    if (w.tick - c.leap < 20) {
+      say('Nhảy chuẩn!');
+      sound.treat(true);
+    }
+    lastLeap = c.leap;
+  } else if (c.leap < 0) lastLeap = 0;
   if (c.done) hint = '';
   else if (t) hint = `Giữ ${hookKey}: ${t.hook === 1 ? (T.anchors[t.id]!.kind === 'sky' ? 'móc bóng bay qua vực' : 'móc bóng ôm cua') : 'cướp đà xe trước'}`;
   else if (c.hook === 1) hint = 'Giữ để đu';
+  else if (tip) hint = tip;
   else if (c.item && w.tick >= c.itemAt) hint = `${itemKey}: ${ITEMS[c.item]!.name}, ${ITEMS[c.item]!.tip}`;
   else if (c.flux > 70 && !c.boosting) hint = `Giữ ${boostKey}: tăng tốc`;
   $('hint').textContent = hint;
@@ -509,7 +531,7 @@ function hud(w: World, me: number): void {
   let bad = false;
   const danger = view.danger(w, me);
   const wild = view.nature.danger(w, me);
-  const away = Math.cos(c.yaw - T.pointAt(c.s).yaw) < -0.3;
+  const away = !c.cut && Math.cos(c.yaw - T.pointAt(c.s).yaw) < -0.3;
   if (w.tick < w.go) text = `${T.def.name}: ${T.def.threat}`;
   else if (performance.now() < flash.until) ({ text, bad } = flash);
   else if (away && !c.done) [text, bad] = ['Sai chiều!', true];
@@ -518,7 +540,7 @@ function hud(w: World, me: number): void {
   else if (c.slow) [text, bad] = ['Xe đang bị chậm', true];
   else if (wild && (!danger || wild.far < danger.far)) [text, bad] = [`${wild.text} ${Math.round(wild.far)} m`, true];
   else if (danger) [text, bad] = [`${danger.kind === WALL ? 'Gờ chắn' : 'Vũng nhớt'} phía trước ${Math.round(danger.far)} m`, true];
-  else if (toGap < 80 && !c.hook) text = 'Vực phía trước: tăng tốc hoặc móc bóng';
+  else if (toGap < 80 && !c.hook) text = T.def.leap ? `Vực ${Math.round(toGap)} m: lấy đà, bấm ${boostKey} đúng vạch xanh` : 'Vực phía trước: tăng tốc hoặc móc bóng';
   $('msg').textContent = text;
   $('msg').classList.toggle('bad', bad);
 

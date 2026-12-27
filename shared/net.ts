@@ -82,7 +82,7 @@ export type ServerMsg =
 const CAR_KEYS = [
   'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'yawV', 's', 'd', 'prog', 'flux', 'steer', 'btn', 'prev', 'st', 'drift', 'driftT', 'mini',
   'hook', 'hookId', 'hookL', 'hookT', 'hookCd',
-  'item', 'itemAt', 'used', 'usedAt', 'spin', 'safe', 'shield', 'slow', 'bumpAt', 'bump', 'dead', 'ground', 'done', 'slip', 'boosting', 'team',
+  'item', 'itemAt', 'used', 'usedAt', 'spin', 'safe', 'shield', 'slow', 'bumpAt', 'bump', 'dead', 'ground', 'done', 'slip', 'boosting', 'team', 'cut', 'leap',
 ] as const satisfies readonly (keyof Car)[];
 const THING_KEYS = ['id', 'kind', 's', 'd', 'v', 'aim', 'born', 'slot', 'team'] as const satisfies readonly (keyof Thing)[];
 

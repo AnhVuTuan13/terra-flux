@@ -21,7 +21,7 @@ export const line = (len: number): Seg => ({ len, r: 0, turn: 0 });
 const arc = (r: number, a: number): Seg => ({ len: r * Math.abs(a) * deg, r, turn: a * deg });
 const gap = (len: number): Seg => ({ len, r: 0, turn: 0, gap: true });
 
-export type Look = 'duck' | 'fist' | 'rock' | 'wave' | 'crab' | 'cloud' | 'bolt' | 'leaf' | 'snow' | 'lion' | 'cracker' | 'ghost' | 'pumpkin';
+export type Look = 'duck' | 'fist' | 'rock' | 'wave' | 'surge' | 'draft' | 'crab' | 'cloud' | 'bolt' | 'leaf' | 'snow' | 'lion' | 'cracker' | 'ghost' | 'pumpkin';
 /**
  * Chướng ngại tự chạy theo đồng hồ của trận, nên máy chủ và máy người chơi luôn thấy như nhau mà không tốn mạng.
  * cross: qua lại ngang đường; roll: lăn dọc đường; blast: báo trước rồi nổ tại chỗ.
@@ -43,13 +43,19 @@ export interface Hazard {
   warn?: number;
   live?: number;
   d?: number;
-  hit: 'spin' | 'push' | 'slow';
+  /** push: sóng xô ngang; lift: luồng khí nâng xe lên, có lợi. */
+  hit: 'spin' | 'push' | 'slow' | 'lift';
+  /** push: mét/giây bị xô; lift: mét/giây bay lên. */
+  power?: number;
   /** Chỉ có trong những pha thời tiết này. */
   when?: number[];
 }
 export interface Zone {
-  /** pad: phóng nhanh; ice: trơn; mud: lội chậm; bloom: nạp Flux. */
-  kind: 'pad' | 'ice' | 'mud' | 'bloom';
+  /**
+   * pad: phóng nhanh; ice: trơn; mud: lội chậm; bloom: nạp Flux;
+   * flow: dòng nước đẩy dọc đường; swirl: dòng xoáy tròn, len là bán kính, wide bằng len.
+   */
+  kind: 'pad' | 'ice' | 'mud' | 'bloom' | 'flow' | 'swirl';
   u: number;
   d: number;
   /** Nửa dài, nửa rộng. */
@@ -89,6 +95,14 @@ export interface MapDef {
   slope?: number;
   /** Những quãng không có rào. */
   open?: [number, number][];
+  /** Đường phao: nhấp nhô, đung đưa theo sóng. */
+  float?: [number, number][];
+  /** Đảo trôi ngang trong vực: vực thứ mấy, cách mép bao nhiêu mét, nửa dài, nửa rộng, độ trôi, chu kỳ giây. */
+  isles?: { gap: number; at: number; len: number; wide: number; sway: number; every: number }[];
+  /** Đường tắt trên mây, nối hai điểm của đường chính bằng một cung mềm; bend là độ dài tay cong. */
+  cuts?: { from: number; to: number; bend: number; high: number }[];
+  /** Bấm tăng tốc đúng vạch trước mép vực thì nhảy xa hơn; bóng bay chỉ móc được khi đang bay. */
+  leap?: boolean;
 }
 
 const calm: Phase[] = [{ name: '', sec: 60, note: '' }];
@@ -204,46 +218,59 @@ export const MAPS: Record<MapId, MapDef> = {
   },
   bien: {
     name: 'Biển hồ',
-    threat: 'Sóng xô ngang, cua bò, cầu gãy giữa biển',
-    boon: 'Dòng nước xiết đẩy xe đi nhanh',
+    threat: 'Sóng xô ngang, sóng lớn theo đợt, dòng xoáy, đường phao không rào, cầu gãy',
+    boon: 'Dòng nước xanh đẩy xe đi tới; lướt mép dòng xoáy thì được văng đi',
     plan: [null, arc(26, -60), line(44), arc(52, -36), arc(52, 36), line(20), arc(56, -90), line(70), arc(52, 28), arc(52, -28), line(20), arc(28, -135), null, arc(28, 180), line(58), arc(32, -150), line(44), arc(56, -45), gap(126), arc(36, -60), line(44)],
     hole: 27,
     hills: [[0, 0], [0.06, 0], [0.16, 3], [0.27, 0], [0.55, 0], [0.64, 3.5], [0.74, 1.5], [0.82, 3], [0.93, 3], [0.968, 0], [1, 0]],
-    crates: [0.06, 0.2, 0.48, 0.755],
+    crates: [0.075, 0.2, 0.4, 0.755],
     hazards: [
-      { kind: 'blast', look: 'wave', u: 0.315, r: 8, len: 17, d: 0, every: 6.5, warn: 1.6, live: 1.3, hit: 'push' },
-      { kind: 'blast', look: 'wave', u: 0.515, r: 8, len: 17, d: 0, every: 7.5, shift: 3, warn: 1.6, live: 1.3, hit: 'push' },
+      { kind: 'blast', look: 'wave', u: 0.05, r: 8, len: 13, d: 0, every: 7.5, shift: 3, warn: 1.6, live: 1.3, hit: 'push', power: 9 },
+      { kind: 'blast', look: 'wave', u: 0.315, r: 8, len: 17, d: 0, every: 6, warn: 1.6, live: 1.3, hit: 'push', power: 9, when: [0] },
+      { kind: 'blast', look: 'surge', u: 0.3, r: 8, len: 30, d: 0, every: 6, warn: 2.4, live: 1.8, hit: 'push', power: 14, when: [1] },
+      { kind: 'blast', look: 'surge', u: 0.762, r: 8, len: 18, d: 0, every: 6, shift: 3, warn: 2.4, live: 1.8, hit: 'push', power: 14, when: [1] },
       { kind: 'cross', look: 'crab', u: 0.115, r: 1.3, every: 8, hit: 'spin' },
-      { kind: 'cross', look: 'crab', u: 0.645, r: 1.3, every: 7, shift: 2, hit: 'spin' },
-      { kind: 'cross', look: 'crab', u: 0.77, r: 1.3, every: 9, shift: 5, hit: 'spin' },
+      { kind: 'cross', look: 'crab', u: 0.65, r: 1.3, every: 7, shift: 2, hit: 'spin' },
+      { kind: 'cross', look: 'crab', u: 0.785, r: 1.3, every: 9, shift: 5, hit: 'spin' },
     ],
     zones: [
-      { kind: 'pad', u: 0.25, d: 4.2, len: 9, wide: 1.9 },
-      { kind: 'pad', u: 0.4, d: -4, len: 8, wide: 1.9 },
-      { kind: 'pad', u: 0.6, d: 4, len: 9, wide: 1.9 },
-      { kind: 'mud', u: 0.35, d: 3.5, len: 8, wide: 3 },
-      { kind: 'mud', u: 0.49, d: -4, len: 7, wide: 3 },
+      { kind: 'flow', u: 0.245, d: 4.2, len: 14, wide: 1.9 },
+      { kind: 'flow', u: 0.385, d: -4, len: 9, wide: 1.9 },
+      { kind: 'flow', u: 0.505, d: 4.6, len: 24, wide: 1.9 },
+      { kind: 'flow', u: 0.6, d: 4, len: 13, wide: 1.9 },
+      { kind: 'swirl', u: 0.355, d: 3.4, len: 3.6, wide: 3.6 },
+      { kind: 'swirl', u: 0.44, d: -3.4, len: 3.6, wide: 3.6 },
+      { kind: 'swirl', u: 0.7, d: 3.4, len: 3.6, wide: 3.6 },
+      { kind: 'swirl', u: 0.912, d: -3.2, len: 3.6, wide: 3.6 },
     ],
-    phases: calm,
+    phases: [
+      { name: 'Biển lặng', sec: 18, note: 'Biển lặng: tranh thủ bám dòng nước xanh' },
+      { name: 'Sóng lớn', sec: 13, note: 'Sóng lớn tới! Đánh lái ngược hướng mũi tên cam' },
+    ],
+    float: [[0.474, 0.536]],
+    open: [[0.474, 0.536]],
   },
   troi: {
     name: 'Bầu trời',
-    threat: 'Nhiều quãng không rào, hai vực rộng, tối có mây dông',
-    boon: 'Nhảy xa vì nhẹ. Sáng có cầu vồng phóng, tối có sao nạp Flux',
+    threat: 'Hai vực rất rộng phải căn đúng lúc nhảy, nhiều quãng không rào, tối có mây dông',
+    boon: 'Luồng khí đưa lên đường tắt trên mây; đảo bay làm bàn đạp. Sáng có cầu vồng, tối có sao',
     plan: [null, arc(30, 90), gap(126), arc(26, 150), line(44), arc(52, -28), arc(52, 28), line(20), arc(24, -180), line(70), arc(32, 150), gap(126), arc(26, 60), null, arc(28, 150), line(44), arc(36, -60), line(44)],
-    hole: 41,
+    hole: 50,
     hills: [[0, 0], [0.09, 0], [0.12, 3], [0.24, 3], [0.36, 9], [0.45, 5], [0.565, 10], [0.685, 10], [0.8, 4], [0.92, 0], [1, 0]],
     crates: [0.075, 0.31, 0.49, 0.72],
     treats: { look: 'star', at: [[0.05, -4], [0.05, 4], [0.27, 0], [0.37, -3], [0.46, 3], [0.47, -3], [0.54, 0], [0.7, 4], [0.745, -4], [0.8, 0], [0.87, 3], [0.91, -3]], when: [1] },
     hazards: [
+      { kind: 'blast', look: 'draft', u: 0.191, r: 3.4, len: 7, d: 0, every: 4, warn: 1.8, live: 2, hit: 'lift', power: 8 },
+      { kind: 'blast', look: 'draft', u: 0.462, r: 2.6, len: 3, d: 0, every: 4.4, shift: 1, warn: 2.2, live: 2, hit: 'lift', power: 10.5 },
+      { kind: 'blast', look: 'draft', u: 0.789, r: 2.6, len: 3, d: 0, every: 4.4, shift: 3, warn: 2.2, live: 2, hit: 'lift', power: 10.5 },
       { kind: 'cross', look: 'cloud', u: 0.355, r: 2.3, every: 9, hit: 'slow', when: [1] },
-      { kind: 'cross', look: 'cloud', u: 0.66, r: 2.3, every: 8, shift: 2, hit: 'slow', when: [1] },
-      { kind: 'cross', look: 'cloud', u: 0.78, r: 2.3, every: 10, shift: 4, hit: 'slow', when: [1] },
+      { kind: 'cross', look: 'cloud', u: 0.678, r: 2.3, every: 8, shift: 2, hit: 'slow', when: [1] },
+      { kind: 'cross', look: 'cloud', u: 0.745, r: 2.3, every: 10, shift: 4, hit: 'slow', when: [1] },
     ],
     zones: [
       { kind: 'pad', u: 0.055, d: 0, len: 6, wide: 2, when: [0] },
       { kind: 'pad', u: 0.305, d: 0, len: 6, wide: 2, when: [0] },
-      { kind: 'pad', u: 0.475, d: 0, len: 6, wide: 2, when: [0] },
+      { kind: 'pad', u: 0.44, d: 0, len: 6, wide: 2, when: [0] },
       { kind: 'pad', u: 0.76, d: 0, len: 6, wide: 2, when: [0] },
     ],
     phases: [
@@ -251,6 +278,12 @@ export const MAPS: Record<MapId, MapDef> = {
       { name: 'Ban đêm', sec: 22, note: 'Trời tối: nhặt sao nạp Flux, tránh mây dông' },
     ],
     gravity: 0.62,
+    leap: true,
+    isles: [{ gap: 1, at: 32, len: 8, wide: 3.4, sway: 4.2, every: 5 }],
+    cuts: [
+      { from: 0.4845, to: 0.592, bend: 35, high: 2.8 },
+      { from: 0.8115, to: 0.919, bend: 35, high: 2.8 },
+    ],
     open: [[0.292, 0.324], [0.45, 0.502], [0.73, 0.82]],
   },
   tet: {

@@ -265,7 +265,7 @@ export class RaceView {
       if (!r.hop) r.hopV = Math.max(0, r.hopV);
 
       root.position.set(p.x, p.y + r.hop, p.z);
-      const slope = c.ground ? Math.atan((this.T.roadY(c.s + 1) - this.T.roadY(c.s - 1)) / 2) : Math.atan2(c.vy, 34);
+      const slope = c.ground && c.cut ? 0 : c.ground ? Math.atan((this.T.roadY(c.s + 1) - this.T.roadY(c.s - 1)) / 2) : Math.atan2(c.vy, 34);
       r.pitch += (slope - r.pitch) * Math.min(1, dt * 14);
       // Trúng đòn: xe quay hai vòng rồi dừng đúng hướng cũ.
       if (c.spin && !r.spin && near < 60) this.sound.spin(i === me ? 1 : 0.5 * (1 - near / 60));

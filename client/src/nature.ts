@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { spotAt, weatherAt, type Spot } from '../../shared/hazards.ts';
 import type { Hazard, Look } from '../../shared/maps.ts';
 import type { World } from '../../shared/sim.ts';
@@ -9,7 +10,7 @@ import type { Fx } from './fx.ts';
 import type { Pose } from './link.ts';
 import { beast, bead, creature, cyl, gift, glow, M, toy, type Prop } from './props.ts';
 
-const DUST: Record<Look, number> = { duck: 0xffffff, crab: 0xff6a50, rock: 0xb8a898, snow: 0xffffff, pumpkin: 0xff8a1f, leaf: 0xf0a52c, cloud: 0x8a84b8, ghost: 0xe8dcff, lion: 0xffd23f, cracker: 0xff5a36, wave: 0xd8f6ff, bolt: 0xfff3a0, fist: 0xc8b48a };
+const DUST: Record<Look, number> = { duck: 0xffffff, crab: 0xff6a50, rock: 0xb8a898, snow: 0xffffff, pumpkin: 0xff8a1f, leaf: 0xf0a52c, cloud: 0x8a84b8, ghost: 0xe8dcff, lion: 0xffd23f, cracker: 0xff5a36, wave: 0xd8f6ff, surge: 0xeafaff, draft: 0xc8f2ff, bolt: 0xfff3a0, fist: 0xc8b48a };
 /** Lời báo khi vật ở ngay phía trước. */
 export const WARN: Record<Look, string> = {
   duck: 'Đàn vịt qua đường',
@@ -22,7 +23,9 @@ export const WARN: Record<Look, string> = {
   ghost: 'Ma bay ngang',
   lion: 'Múa lân đi ngang',
   cracker: 'Pháo sắp nổ',
-  wave: 'Sóng xô ngang',
+  wave: 'Sóng xô',
+  surge: 'SÓNG LỚN xô',
+  draft: 'Luồng khí',
   bolt: 'Sét sắp đánh',
   fist: 'Quái thú sắp đập',
 };
@@ -76,6 +79,29 @@ function paint(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void
 
 const DECAL = { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.DoubleSide } as const;
 
+/** Mặt tròn nằm theo mặt đường, uv vuông để xoay được hoa văn. */
+function disc(T: Track, s: number, d: number, r: number, y: number): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= 4; i++) {
+    for (let j = 0; j <= 32; j++) {
+      const a = (j / 32) * 2 * Math.PI;
+      const [b, c] = [(Math.sin(a) * i) / 4, (Math.cos(a) * i) / 4];
+      const p = T.pointAt(s + c * r, d + b * r);
+      pos.push(p.x, p.y + y, p.z);
+      uv.push(0.5 + b / 2, 0.5 + c / 2);
+      if (i < 4 && j < 32) idx.push(i * 33 + j, i * 33 + j + 1, i * 33 + j + 33, i * 33 + j + 1, i * 33 + j + 34, i * 33 + j + 33);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 interface Actor {
   h: Placed<Hazard>;
   g: THREE.Group;
@@ -97,7 +123,12 @@ export class Nature {
   private readonly fx: Fx;
   private readonly sound: Sound;
   private readonly actors: Actor[];
-  private readonly zones: { g: THREE.Object3D; when?: number[]; map: THREE.Texture | null }[] = [];
+  private readonly zones: { g: THREE.Object3D; when?: number[]; map: THREE.Texture | null; turn?: number }[] = [];
+  /** Dòng nước vẽ trên phao phải nhấp nhô cùng ván. */
+  private readonly afloat: { geo: THREE.BufferGeometry; s: number; len: number }[] = [];
+  private readonly isles: THREE.Group[] = [];
+  /** Đường phao: ván và thùng phao, nhấp nhô theo sóng. */
+  private planks: { mesh: THREE.InstancedMesh; at: { s: number; d: number; y: number }[] }[] = [];
   private readonly gifts: THREE.InstancedMesh[] = [];
   private readonly giftIds: number[];
   private readonly pop: number[];
@@ -112,15 +143,29 @@ export class Nature {
     this.sound = sound;
     this.actors = T.hazards.map((h): Actor => {
       const g = make(creature(h.look));
-      if (h.look === 'wave') g.children.forEach((c) => c.scale.set(1, 1, h.len! * 2));
+      if (h.hit === 'push') g.children.forEach((c) => c.scale.set(1, 1, h.len! * 2));
       if (h.look === 'cracker') g.scale.z = h.len!;
       g.visible = false;
       root.add(g);
       let mark: THREE.Mesh | null = null;
       let arm: THREE.Mesh | null = null;
       if (h.kind === 'blast') {
-        const color = h.look === 'wave' ? 0xc8f4ff : h.look === 'bolt' ? 0xffe25a : 0xff4a35;
-        const map = paint(64, 64, (c) => {
+        const push = h.hit === 'push';
+        const color = push ? 0xffffff : h.look === 'draft' ? 0x1f9cf0 : h.look === 'bolt' ? 0xffe25a : 0xff4a35;
+        // Sóng: nền cam, mũi tên chỉ hướng bị xô ngang. Dòng nước thì xanh và chỉ dọc đường.
+        const map = push ? paint(64, 64, (c) => {
+          c.fillStyle = '#ff4a1c';
+          c.fillRect(0, 0, 64, 64);
+          c.strokeStyle = '#ffffff';
+          c.lineWidth = 9;
+          c.beginPath();
+          c.moveTo(6, 32);
+          c.lineTo(50, 32);
+          c.moveTo(34, 16);
+          c.lineTo(52, 32);
+          c.lineTo(34, 48);
+          c.stroke();
+        }) : paint(64, 64, (c) => {
           c.fillStyle = '#ffffff70';
           c.fillRect(0, 0, 64, 64);
           c.fillStyle = '#ffffff';
@@ -152,11 +197,41 @@ export class Nature {
       }
       return { h, g, mark, arm, hot: false, spinX: 0, lastS: 0 };
     });
+    this.floats(root);
     for (const z of T.zones) {
       const seaside = T.id === 'bien';
       let g: THREE.Object3D;
       let map: THREE.Texture | null = null;
-      if (z.kind === 'pad') {
+      if (z.kind === 'swirl') {
+        map = paint(256, 256, (c) => {
+          const g = c.createRadialGradient(128, 128, 8, 128, 128, 128);
+          g.addColorStop(0, '#06364f');
+          g.addColorStop(0.35, '#1583b5');
+          g.addColorStop(0.85, '#35c3ea');
+          g.addColorStop(1, '#35c3ea00');
+          c.fillStyle = g;
+          c.fillRect(0, 0, 256, 256);
+          c.strokeStyle = '#ffffffd0';
+          c.lineCap = 'round';
+          for (let k = 0; k < 4; k++) {
+            for (let i = 0; i < 30; i++) {
+              const at = (j: number): [number, number] => [128 + Math.cos(k * 1.571 + j * 0.13) * (16 + j * 3.4), 128 + Math.sin(k * 1.571 + j * 0.13) * (16 + j * 3.4)];
+              c.lineWidth = 2 + i * 0.2;
+              c.beginPath();
+              c.moveTo(...at(i));
+              c.lineTo(...at(i + 1));
+              c.stroke();
+            }
+          }
+        });
+        map.center.set(0.5, 0.5);
+        g = new THREE.Mesh(disc(T, z.s, z.d, z.len + 0.5, 0.06), new THREE.MeshBasicMaterial({ map, ...DECAL }));
+        // Bên trái và bên phải quay ngược nhau, luôn chảy xuôi ở phía tim đường.
+        root.add(g);
+        this.zones.push({ g, when: z.when, map, turn: z.d > 0 ? 1 : -1 });
+        continue;
+      }
+      if (z.kind === 'pad' || z.kind === 'flow') {
         const [a, b] = seaside ? ['#35c3ea', '#e6fbff'] : T.id === 'troi' ? ['#ff7fc0', '#ffffff'] : ['#ff8a1f', '#fff0a0'];
         map = paint(64, 64, (c) => {
           if (T.id === 'troi') {
@@ -177,7 +252,10 @@ export class Nature {
           c.lineTo(58, 50);
           c.stroke();
         });
-        g = new THREE.Mesh(ribbon(T, z.s, z.d, z.len, z.wide, 0.05), new THREE.MeshBasicMaterial({ map, ...DECAL }));
+        const geo = ribbon(T, z.s, z.d, z.len, z.wide, 0.05);
+        if (T.def.float?.some(([a, b]) => z.u > a && z.u < b)) this.afloat.push({ geo, s: z.s, len: z.len });
+        g = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map, ...DECAL }));
+        g.frustumCulled = false;
       } else if (z.kind === 'bloom') {
         g = new THREE.Group();
         g.add(new THREE.Mesh(ribbon(T, z.s, z.d, z.len, z.wide, 0.04, true), new THREE.MeshStandardMaterial({ color: T.id === 'thu' ? 0xe8a53a : 0x7fd36a, roughness: 1, ...DECAL, opacity: 0.85 })));
@@ -242,8 +320,10 @@ export class Nature {
     const phase = weatherAt(T, Math.floor(tick)).i;
     for (const z of this.zones) {
       z.g.visible = !z.when || z.when.includes(phase);
-      if (z.map) z.map.offset.y = -(tick / 60) * 1.6;
+      if (z.turn) z.map!.rotation = (z.turn * tick * 0.075) % (2 * Math.PI);
+      else if (z.map) z.map.offset.y = -(tick / 60) * 1.6;
     }
+    this.sway(tick);
     this.actors.forEach((a, i) => {
       const q = me ? spotAt(T, a.h, i, tick) : null;
       if (a.h.look === 'fist') this.fist(a, q, tick);
@@ -292,6 +372,79 @@ export class Nature {
     a.g.scale.setScalar(Math.max(0.01, edge) * (look === 'lion' ? 1.05 : look === 'duck' ? 1 : q.r * 0.95));
   }
 
+  private floats(root: THREE.Group): void {
+    const T = this.T;
+    for (const [i] of (T.def.isles ?? []).entries()) {
+      const q = T.isleAt(i, 0);
+      const w = q.wide * 2 + 0.8;
+      const g = make({
+        solid: merge([
+          tint(new RoundedBoxGeometry(w, 0.9, q.len * 2, 3, 0.4), 0x7ed04b, M(0, -0.45, 0)),
+          tint(new THREE.ConeGeometry(1, 1, 9), 0xb98a63, M(0, -3.9, 0, w * 0.5, 6.2, q.len * 0.95, 0, Math.PI)),
+          ...[-1, 1].flatMap((x) => [tint(bead, 0x4fb04a, M(x * (w / 2 - 0.3), 0.25, q.len - 1, 0.7)), tint(bead, 0x4fb04a, M(x * (w / 2 - 0.3), 0.25, 1 - q.len, 0.7))]),
+          // Vạch vàng để thấy rõ chỗ đáp.
+          ...[-1, 1].map((x) => tint(new THREE.BoxGeometry(0.3, 0.06, q.len * 1.7), 0xffd23f, M(x * (q.wide - 0.4), 0.02, 0))),
+        ]),
+      });
+      root.add(g);
+      this.isles.push(g);
+    }
+    const boards: { s: number; d: number; y: number }[] = [];
+    const drums: { s: number; d: number; y: number }[] = [];
+    for (const [a, b] of T.def.float ?? []) {
+      const n = Math.round(((b - a) * T.length) / 1.6);
+      for (let i = 0; i < n; i++) {
+        const s = a * T.length + (i + 0.5) * 1.6;
+        boards.push({ s, d: 0, y: -0.16 });
+        if (i % 2 === 0) for (const d of [-7.4, -2.5, 2.5, 7.4]) drums.push({ s: s + 0.8, d, y: -1.05 });
+      }
+    }
+    if (!boards.length) return;
+    const W2 = HALF_WIDTH * 2;
+    const plank = merge([tint(new RoundedBoxGeometry(W2 - 0.2, 0.3, 1.46, 2, 0.08), 0xffffff), ...[-1, 1].map((x) => tint(new RoundedBoxGeometry(0.7, 0.34, 1.48, 2, 0.08), 0xffd23f, M(x * (HALF_WIDTH - 0.5), 0.03, 0)))]);
+    const drum = merge([tint(cyl(0.78, 0.78, 2.7, 14), 0xffffff, M(0, 0, 0, 1, 1, 1, 0, Math.PI / 2)), ...[-0.8, 0.8].map((z) => tint(cyl(0.82, 0.82, 0.24, 14), 0xffffff, M(0, 0, z, 1, 1, 1, 0, Math.PI / 2)))]);
+    const c = new THREE.Color();
+    for (const [geo, at, colors] of [[plank, boards, [0xd9a566, 0xc99355]], [drum, drums, [0xff7a3a, 0x2f8fd8]]] as const) {
+      const mesh = new THREE.InstancedMesh(geo, toy, at.length);
+      at.forEach((_, i) => mesh.setColorAt(i, c.set(colors[i % 2]!)));
+      mesh.castShadow = geo === drum;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      root.add(mesh);
+      this.planks.push({ mesh, at });
+    }
+  }
+
+  /** Đảo trôi và phao nhấp nhô, khớp với chỗ xe thật sự chạm. */
+  private sway(tick: number): void {
+    const T = this.T;
+    this.isles.forEach((g, i) => {
+      const q = T.isleAt(i, tick);
+      const p = T.pointAt(q.s, q.d);
+      g.position.set(p.x, q.y, p.z);
+      g.rotation.y = p.yaw;
+    });
+    for (const { geo, s, len } of this.afloat) {
+      const pos = geo.getAttribute('position');
+      const n = pos.count / 2 - 1;
+      for (let i = 0; i <= n; i++) {
+        const at = s + ((i / n) * 2 - 1) * len;
+        const y = T.roadY(at) + T.bob(at, tick).y + 0.09;
+        pos.setY(i * 2, y);
+        pos.setY(i * 2 + 1, y);
+      }
+      pos.needsUpdate = true;
+    }
+    for (const { mesh, at } of this.planks) {
+      at.forEach((q, i) => {
+        const p = T.pointAt(q.s, q.d);
+        const tilt = Math.atan(T.bob(q.s + 0.5, tick).y - T.bob(q.s - 0.5, tick).y);
+        mesh.setMatrixAt(i, M(p.x, p.y + q.y + T.bob(q.s, tick).y, p.z, 1, 1, 1, p.yaw, -tilt));
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   /** Vùng nguy hiểm dưới đất, đậm và nháy nhanh dần. */
   private warn(a: Actor, q: Spot): void {
     const m = a.mark!;
@@ -302,24 +455,36 @@ export class Nature {
       m.geometry = ribbon(this.T, q.s, q.d, a.h.len!, q.r, 0.06);
     }
     m.visible = true;
+    // Mũi tên chạy theo hướng sóng xô.
+    if (a.h.hit === 'push') (m.material as THREE.MeshBasicMaterial).map!.repeat.set(q.side * 4, 1);
     const beat = 0.5 + 0.5 * Math.sin(q.warn * q.warn * 34);
-    (m.material as THREE.MeshBasicMaterial).opacity = q.hot ? 0.25 : 0.25 + q.warn * 0.3 + beat * 0.25;
+    (m.material as THREE.MeshBasicMaterial).opacity = a.h.hit === 'push' ? 0.6 + beat * 0.3 : q.hot ? 0.25 : 0.25 + q.warn * 0.3 + beat * 0.25;
   }
 
   private blast(a: Actor, q: Spot, p: { x: number; y: number; z: number; yaw: number }, tick: number, near: number, loud: number, start: boolean, dt: number, now: number): void {
     const look = a.h.look;
     if (look !== 'fist') a.g.rotation.y = p.yaw;
-    if (look === 'wave') {
+    if (look === 'draft') {
+      a.g.visible = q.warn > 0.4;
+      const rise = q.hot ? 1 : (q.warn - 0.4) * 0.5;
+      a.g.position.set(p.x, p.y + 0.3 + ((tick * (q.hot ? 0.16 : 0.03)) % 1.7), p.z);
+      a.g.scale.set(q.r, Math.max(0.05, rise), Math.min(a.h.len!, q.r * 1.6));
+      if (start) this.sound.wave(loud * 0.5);
+      if (q.hot && near < 80 && dt && Math.random() < dt * 40) this.fx.puff(v1.set(p.x + (Math.random() - 0.5) * q.r * 2, p.y + Math.random() * 2, p.z + (Math.random() - 0.5) * q.r * 2), v2.set(0, 9, 0), DUST.draft, 0.35, 0.6);
+      return;
+    }
+    if (a.h.hit === 'push') {
       // Sóng tràn từ mép này sang mép kia.
       a.g.visible = q.warn > 0.55;
       const x = -q.side * 15 + q.side * 27 * q.k;
       const at = this.T.pointAt(q.s, x);
       const rise = q.hot ? Math.min(1, 0.55 + q.k * 3, (1 - q.k) * 4) : (q.warn - 0.55) * 1.2;
+      if (look === 'surge' && q.hot) this.shake = Math.max(this.shake, near < 45 ? 0.3 : 0);
       a.g.position.set(at.x, at.y - 0.6, at.z);
       a.g.rotation.y = p.yaw + (q.side > 0 ? Math.PI : 0);
       a.g.scale.set(1, Math.max(0.01, rise), 1);
       if (start) this.sound.wave(loud);
-      if (q.hot && near < 60 && Math.random() < dt * 60) {
+      if (q.hot && near < 60 && Math.random() < dt * (look === 'surge' ? 110 : 60)) {
         const s = this.T.pointAt(q.s + (Math.random() * 2 - 1) * a.h.len!, x);
         this.fx.puff(v1.set(s.x, s.y + 1.5, s.z), v2.set(0, 3, 0), DUST.wave, 0.4, 0.5);
       }
@@ -401,14 +566,38 @@ export class Nature {
     const T = this.T;
     const c = w.cars[me]!;
     let best: { text: string; far: number } | null = null;
+    if (c.cut) return null;
     T.hazards.forEach((h, i) => {
-      const q = spotAt(T, h, i, w.tick);
+      const q = h.hit === 'lift' ? null : spotAt(T, h, i, w.tick);
       if (!q) return;
       const far = T.along(q.s, c.s);
       const reach = h.kind === 'roll' ? 75 : 50;
       if (far <= 0 || far > reach || (best && far >= best.far)) return;
-      best = { text: WARN[h.look], far };
+      best = { text: h.hit === 'push' ? `${WARN[h.look]} sang ${q.side > 0 ? 'phải' : 'trái'}` : WARN[h.look], far };
     });
     return best;
+  }
+
+  /** Lời mách về thứ có lợi ngay chỗ này: luồng khí, dòng nước, đường mây. */
+  tip(w: World, me: number): string {
+    const T = this.T;
+    const c = w.cars[me]!;
+    if (c.cut > 0) return 'Đường mây không có rào, giữ xe ở giữa';
+    let out = '';
+    T.hazards.forEach((h, i) => {
+      if (h.hit !== 'lift') return;
+      const far = T.along(h.s, c.s);
+      if (far < 0 || far > 75) return;
+      const q = spotAt(T, h, i, w.tick);
+      const to = T.inGap(h.s) ? 'bay qua vực' : 'lên đường mây';
+      out = q?.hot ? `Lao vào luồng khí để ${to}` : 'Luồng khí đang nghỉ, chờ nó thổi';
+    });
+    if (out || !c.ground) return out;
+    for (const z of T.zones) {
+      if (Math.abs(T.along(c.s, z.s)) > z.len || Math.abs(c.d - z.d) > z.wide) continue;
+      if (z.kind === 'flow') return 'Dòng nước đang đẩy xe đi tới';
+      if (z.kind === 'swirl') return 'Dòng xoáy: thoát ra phía giữa đường';
+    }
+    return '';
   }
 }
