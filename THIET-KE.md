@@ -28,7 +28,7 @@
 
 Câu hỏi cần trả lời: **lái, drift và cướp đà bằng móc kéo có vui không?**
 
-- Có: 12 bản đồ, 3 vòng, drift nạp Flux, tăng tốc, móc kéo, tám món đồ.
+- Có: 13 bản đồ (có một bản đồ chạy trên tường và lộn ngược), 3 vòng, drift nạp Flux, tăng tốc, móc kéo, tám món đồ.
 - Để sau: ba dạng xe, đảo trọng lực, các chế độ chơi khác.
 - Giữ nếu: người mới tự drift và dùng móc trong 30 giây đầu, đua xong muốn đua lại.
 - Bỏ hoặc chỉnh lại nếu: phải giải thích mới thấy vui.

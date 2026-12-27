@@ -8,6 +8,7 @@ import { merge, tint } from './bake.ts';
 import { board } from './lights.ts';
 import { blob, cone, cyl, flowerGate, glow, M, orb, plant, toy, turn, type Prop } from './props.ts';
 import { Air, Sky } from './sky.ts';
+import { bend, lay } from './twist.ts';
 import { THEMES, type Theme } from './themes.ts';
 
 const smooth = (a: number, b: number, v: number): number => {
@@ -47,6 +48,12 @@ class Land {
       const g = T.gaps.find((q) => s > q.from - 14 && s < q.to);
       return { s, x: p.x, z: p.z, y: g ? T.roadY(g.to + 1) : p.y };
     });
+    // Chỗ đường nghiêng thì đường thật không nằm trên hình trải phẳng.
+    for (const p of [...this.coarse]) {
+      if (!T.twist(p.s)) continue;
+      const [x, , z] = lay(T, p.s, 0, 0);
+      this.coarse.push({ ...p, x, z });
+    }
     // Nhánh rẽ cũng cần đất phẳng đỡ bên dưới.
     for (const q of T.cuts) if (q.side) for (let m = 0; m <= q.len; m += 3) {
       const p = q.at(m / q.len);
@@ -151,11 +158,12 @@ function road(T: Track, look: Theme): THREE.Mesh {
   const sky = look.land === 'sky';
   const pos: number[] = [];
   const col: number[] = [];
+  /** Chỗ đường xoắn, pháp tuyến lấy theo khung đường để mặt nhựa sáng đều, không bị sọc. */
+  const up: (number[] | null)[] = [];
   const c = new THREE.Color();
   const at = (s: number, d: number, y: number): [number, number, number] => {
     // Quãng hẹp thì cả mặt cắt ngang thu lại.
-    const p = T.pointAt(s, (d * T.half(s)) / HALF_WIDTH);
-    return [p.x, p.y + y, p.z];
+    return lay(T, s, (d * T.half(s)) / HALF_WIDTH, y);
   };
   const quad = (s0: number, s1: number, d0: number, y0: number, d1: number, y1: number, color: number): void => {
     const a = at(s0, d0, y0);
@@ -165,6 +173,8 @@ function road(T: Track, look: Theme): THREE.Mesh {
     pos.push(...a, ...f, ...b, ...b, ...f, ...e);
     c.set(color);
     for (let i = 0; i < 6; i++) col.push(c.r, c.g, c.b);
+    const [u0, u1] = y0 > -0.5 && y1 > -0.5 ? [T.twist(s0), T.twist(s1)] : [null, null];
+    for (const u of [u0, u0, u1, u1, u0, u1]) up.push(u && u.slice(4, 7));
   };
   const W = HALF_WIDTH;
   const n = Math.round(L / 1.5);
@@ -211,6 +221,13 @@ function road(T: Track, look: Theme): THREE.Mesh {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.computeVertexNormals();
+  const nor = geo.getAttribute('normal');
+  up.forEach((u, i) => {
+    if (!u) return;
+    // Giữ đúng phía mà chiều đỉnh của tam giác đã định, vì vật liệu hai mặt tự lật.
+    const k = u[0]! * nor.getX(i) + u[1]! * nor.getY(i) + u[2]! * nor.getZ(i) < 0 ? -1 : 1;
+    nor.setXYZ(i, u[0]! * k, u[1]! * k, u[2]! * k);
+  });
   const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide }));
   m.receiveShadow = true;
   return m;
@@ -241,7 +258,7 @@ function rails(T: Track, look: Theme): THREE.InstancedMesh {
       if (T.mouth(s, d)) continue;
       const p = T.pointAt(s, d);
       const k = 1 + p.k * -d;
-      list.push({ m: M(p.x, p.y + 0.36, p.z, 1, 1, k, p.yaw), color: look.rail[Math.floor(i / 2) % 4]! });
+      list.push({ m: bend(T, s, M(p.x, p.y + 0.36, p.z, 1, 1, k, p.yaw)), color: look.rail[Math.floor(i / 2) % 4]! });
     }
   }
   for (const q of T.cuts) {
@@ -281,10 +298,15 @@ function boards(T: Track): THREE.InstancedMesh {
       for (let t = 4; t < seg.len; t += 6.5) {
         if (T.isOpen(s0 + t)) continue;
         const p = T.pointAt(s0 + t, -side * (HALF_WIDTH + 1.5));
+        // Không dựng biển giữa lòng đường tắt.
+        if (T.cuts.some((q) => {
+          const u = q.locate(p.x, p.z);
+          return q.side && u.t > 0 && u.t < 1 && Math.abs(u.d) < Cut.WIDE + 1.5;
+        })) continue;
         // Quay mặt vào xe đang tới; lật ngang cho cua trái.
         const m = M(p.x, p.y + 1.5, p.z, 1, 1, 1, p.yaw + Math.PI + side * 0.75);
         if (side < 0) m.multiply(new THREE.Matrix4().makeRotationZ(Math.PI));
-        list.push({ m });
+        list.push({ m: bend(T, s0 + t, m) });
       }
     }
     s0 += seg.len;
@@ -378,6 +400,73 @@ function cloudRoad(q: Cut): THREE.Mesh {
   return m;
 }
 
+/** Đá nổi đỡ đường, cổng trọng lực và lõi của Quần đảo trọng lực. */
+function reef(T: Track): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
+  const stones: { m: THREE.Matrix4; color: number }[] = [];
+  const shades = [0x8d86c4, 0x7a73b4, 0x9f98d6];
+  const roots: { m: THREE.Matrix4 }[] = [];
+  const groves: { m: THREE.Matrix4 }[] = [];
+  const spikes: { m: THREE.Matrix4 }[] = [];
+  const put = (list: { m: THREE.Matrix4; color?: number }[], s: number, d: number, y: number, k: [number, number, number], ry = 0, rx = 0, color?: number): void => {
+    const p = T.pointAt(s, d);
+    list.push({ m: bend(T, s, M(p.x, p.y + y, p.z, ...k, p.yaw + ry, rx)), ...(color === undefined ? {} : { color }) });
+  };
+  const tilted = (s: number): boolean => T.shifts.some((q) => s > q.s - 8 && s < q.end + 8);
+  for (let s = 3; s < T.length; s += 5.5) {
+    if (T.gapNear(s - 3) || T.gapNear(s + 3)) continue;
+    for (const q of [-1, 1]) {
+      const r = 3.6 + rnd() * 1.6;
+      put(stones, s + rnd() * 3, q * (3.6 + rnd() * 2.4), -1 - r * 0.86, [r, r * 0.85, r], rnd() * 6, 0, shades[Math.floor(rnd() * 3)]!);
+      if (rnd() < 0.3) put(spikes, s, q * (HALF_WIDTH + 1.6), -1.4, [1, 1 + rnd(), 1], 0, -q * 0.2);
+    }
+  }
+  for (const q of T.cuts) for (let m = 0; m < q.len; m += 4) {
+    const p = q.at(m / q.len, (rnd() - 0.5) * 3);
+    const r = 2.8 + rnd();
+    stones.push({ m: M(p.x, p.y - 0.4 - r * 0.86, p.z, r, r * 0.85, r, rnd() * 6), color: shades[Math.floor(rnd() * 3)]! });
+  }
+  // Dưới đường nằm ngang là chóp đá; phía sau đường lộn ngược là lưng đảo có cỏ cây, mọc lên trời thật.
+  for (let s = 14; s < T.length; s += 27) {
+    if (T.gapNear(s - 12) || T.gapNear(s + 12) || tilted(s)) continue;
+    const t = T.twist(s);
+    if (!t) put(roots, s, 0, -4, [1, 0.8 + rnd() * 0.7, 1], rnd() * 6);
+    else if (t[5]! < -0.9) put(groves, s, 0, -7, [1.15, 1.1, 1.25], 0, Math.PI);
+    else put(roots, s, 0, -4, [0.9, 0.7 + rnd() * 0.4, 0.9], rnd() * 6);
+  }
+  out.push(scatter(tint(new THREE.IcosahedronGeometry(1, 1), 0xffffff), toy, stones));
+  out.push(...spread({ solid: tint(cone(9.5, 13, 9), 0x6f68a8, M(0, -6.5, 0, 1, 1, 1, 0, Math.PI)) }, roots, false));
+  const trees = turn(5, (w, i) => merge([tint(cyl(0.3, 0.45, 3, 7), 0x9a6238, M(Math.sin(w) * 5.5, 2.6, Math.cos(w) * 7)), tint(blob, i % 2 ? 0x4fb04a : 0x35a86a, M(Math.sin(w) * 5.5, 5, Math.cos(w) * 7, 2.1 + (i % 3) * 0.4))]));
+  out.push(...spread({ solid: merge([tint(orb, 0x7ed04b, M(0, 0, 0, 11, 2.2, 13)), tint(orb, 0x7f78b8, M(0, -1.4, 0, 10.4, 3, 12.4)), ...trees]) }, groves, false));
+  out.push(...spread({ glow: merge([tint(cone(0.5, 2.6, 6), 0x5ff2ff, M(0, 1, 0)), tint(cone(0.3, 1.5, 6), 0xb79bff, M(0.55, 0.6, 0.3, 1, 1, 1, 0, 0, -0.3))]) }, spikes, false));
+  // Mỗi chỗ lật có ba vòng: vào, giữa, ra.
+  for (const q of T.shifts) {
+    const color = q.lean === 90 ? 0xb06bff : q.lean === 180 ? 0xff5fc8 : 0x3fe6ff;
+    const rings: { m: THREE.Matrix4 }[] = [];
+    for (const s of [q.s, (q.s + q.end) / 2, q.end]) put(rings, s, 0, 2.6, [1, 1, 1]);
+    out.push(...spread({ solid: tint(new THREE.TorusGeometry(12.4, 0.75, 10, 48), 0xdfe6ff), glow: merge([tint(new THREE.TorusGeometry(11.5, 0.3, 8, 48), color), ...turn(8, (w) => tint(orb, 0xffffff, M(Math.sin(w) * 12.4, Math.cos(w) * 12.4, 0, 0.95, 0.95, 1)))]) }, rings, false));
+  }
+  // Lõi nằm giữa cua lớn cuối vòng.
+  let s0 = 0;
+  for (const g of T.segs) {
+    if (g.r > 40) {
+      const p = T.pointAt(s0 + g.len / 2, Math.sign(g.turn) * g.r);
+      const core = new THREE.Group();
+      core.position.set(p.x, p.y + 9, p.z);
+      core.add(new THREE.Mesh(merge([tint(new THREE.IcosahedronGeometry(10, 2), 0x4de3f5), ...turn(14, (w, i) => tint(orb, 0xffffff, M(Math.sin(w) * 9.6 * Math.cos(i), Math.sin(i) * 9.6, Math.cos(w) * 9.6 * Math.cos(i), 1.5)))]), glow));
+      for (const [r, x, z, c] of [[15, 1.2, 0.3, 0xffd23f], [18, 1.9, -0.5, 0xdfe6ff], [21.5, 1.45, 0.9, 0x8b5cf0]] as const) {
+        const hoop = new THREE.Mesh(merge([tint(new THREE.TorusGeometry(r, 0.7, 10, 64), c), ...turn(5, (w) => tint(blob, 0x8d86c4, M(Math.cos(w) * r, Math.sin(w) * r, 0, 1.8)))]), toy);
+        hoop.rotation.set(x, 0, z);
+        core.add(hoop);
+      }
+      core.name = 'core';
+      out.push(core);
+    }
+    s0 += g.len;
+  }
+  return out;
+}
+
 /** Cảnh lớn chỉ có ở riêng một bản đồ. */
 function landmarks(land: Land): THREE.Object3D[] {
   const { T, look } = land;
@@ -411,7 +500,7 @@ function landmarks(land: Land): THREE.Object3D[] {
   if (look.land === 'sky') {
     // Mây đỡ dưới gầm đường và biển mây bên dưới.
     const puffs: { m: THREE.Matrix4 }[] = [];
-    for (let s = 0; s < T.length; s += 5) {
+    for (let s = 0; T.id !== 'dao' && s < T.length; s += 5) {
       if (T.gapNear(s)) continue;
       for (const q of [-1, 1]) {
         const p = T.pointAt(s + rnd() * 4, q * (4 + rnd() * 5));
@@ -420,6 +509,7 @@ function landmarks(land: Land): THREE.Object3D[] {
       }
     }
     for (const q of T.cuts) {
+      if (q.side) continue;
       for (let m = 0; m < q.len; m += 2.1) {
         for (const side of [-1, 1]) {
           const r = 1.7 + rnd() * 0.9;
@@ -437,7 +527,7 @@ function landmarks(land: Land): THREE.Object3D[] {
       const k = 14 + rnd() * 20;
       puffs.push({ m: M(cx + Math.cos(w) * r, -30 - rnd() * 9, cz + Math.sin(w) * r, k, k * 0.42, k) });
     }
-    out.push(scatter(tint(blob, 0xffffff), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, emissive: 0xffffff, emissiveIntensity: 0.16 }), puffs, false));
+    out.push(scatter(tint(blob, 0xffffff), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, emissive: 0xffffff, emissiveIntensity: T.id === 'dao' ? 0.42 : 0.16 }), puffs, false));
     const isle = merge([tint(orb, 0x7ed04b, M(0, 0, 0, 5, 1.1, 5)), tint(cone(4.6, 7, 9), 0xb98a63, M(0, -3.7, 0, 1, 1, 1, 0, Math.PI)), ...turn(3, (a) => tint(blob, 0x4fb04a, M(Math.sin(a) * 2.2, 3, Math.cos(a) * 2.2, 1.4))), ...turn(3, (a) => tint(cyl(0.2, 0.3, 2, 6), 0x9a6238, M(Math.sin(a) * 2.2, 1.6, Math.cos(a) * 2.2)))]);
     const isles: { m: THREE.Matrix4 }[] = [];
     for (let i = 0; i < 200 && isles.length < 22; i++) {
@@ -447,6 +537,7 @@ function landmarks(land: Land): THREE.Object3D[] {
     }
     out.push(scatter(isle, toy, isles, false));
   }
+  if (T.id === 'dao') out.push(...reef(T));
   // Miệng nhánh rẽ có bảng mũi tên gỗ.
   const arrow = new THREE.Shape([[-1.1, -0.42], [0.45, -0.42], [0.45, -0.8], [1.35, 0], [0.45, 0.8], [0.45, 0.42], [-1.1, 0.42]].map(([x, y]) => new THREE.Vector2(x, y)));
   const wood = new THREE.ExtrudeGeometry(arrow, { depth: 0.16, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 2 });
@@ -618,6 +709,7 @@ export class Scenery {
   private readonly balloons: THREE.Group[];
   private readonly sky: Sky;
   private readonly air: Air;
+  private readonly core: THREE.Object3D | undefined;
 
   constructor(scene: THREE.Scene, sun: THREE.DirectionalLight, id: MapId) {
     const T = trackOf(id);
@@ -628,6 +720,7 @@ export class Scenery {
     this.scene = scene;
     this.dark = new THREE.Color(look.moods[0]!.top).getHSL({ h: 0, s: 0, l: 0 }).l < 0.3;
     this.root.add(road(T, look), rails(T, look), boards(T), ...plants(land), ...landmarks(land), gantry(T));
+    this.core = this.root.getObjectByName('core');
     if (look.land !== 'sky') this.root.add(terrain(land));
     if (look.land === 'hill') for (const g of T.gaps) this.root.add(...canyon(land, g));
 
@@ -661,6 +754,14 @@ export class Scenery {
     this.sky.update(dt, camera, i);
     this.air.update(dt, camera, i, wind);
     this.clouds.rotation.y = t * 0.004;
+    // Lõi quay chậm, mỗi vòng quay một hướng; pha rung thì phập phồng.
+    this.core?.children.forEach((c, k) => {
+      if (k) c.rotation.z += dt * (k % 2 ? 0.35 : -0.25);
+      else {
+        c.rotation.y = t * 0.3;
+        c.scale.setScalar(1 + Math.sin(t * (i ? 9 : 2)) * (i ? 0.07 : 0.03));
+      }
+    });
     this.balloons.forEach((b, k) => {
       b.rotation.z = Math.sin(t * 0.8 + k * 2) * 0.03;
       this.rings[k]!.rotation.y = t * 1.6;

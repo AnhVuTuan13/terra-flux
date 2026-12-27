@@ -117,6 +117,34 @@ interface Sample {
   /** Độ cong, dương là rẽ phải. */
   k: number;
 }
+/** Khung ba trục trên mặt đường thật: phải, lên, tới. */
+type V3 = [number, number, number];
+interface Frame {
+  p: V3;
+  r: V3;
+  u: V3;
+  f: V3;
+}
+const mix = (a: V3, ka: number, b: V3, kb: number): V3 => [a[0] * ka + b[0] * kb, a[1] * ka + b[1] * kb, a[2] * ka + b[2] * kb];
+/** Đi tiếp t mét trong một đoạn: thẳng thì có thể lật nghiêng, cua thì quay quanh trục đứng của mặt đường. */
+function advance(a: Frame, g: Seg, t: number): Frame {
+  if (!g.r) {
+    const k = t / g.len;
+    const e = (g.roll ?? 0) * k * k * (3 - 2 * k);
+    const [c, s] = [Math.cos(e), Math.sin(e)];
+    return { p: mix(a.p, 1, a.f, t), r: mix(a.r, c, a.u, -s), u: mix(a.u, c, a.r, s), f: a.f };
+  }
+  const side = Math.sign(g.turn);
+  const e = (t / g.r) * side;
+  const [c, s] = [Math.cos(e), Math.sin(e)];
+  return { p: mix(mix(a.p, 1, a.r, g.r * side * (1 - c)), 1, a.f, g.r * side * s), r: mix(a.r, c, a.f, -s), u: a.u, f: mix(a.f, c, a.r, s) };
+}
+/** Chỗ bắt đầu lật mặt đường; lean là độ nghiêng sau khi lật xong, tính bằng độ. */
+export interface Shift {
+  s: number;
+  end: number;
+  lean: number;
+}
 export type Placed<T> = T & { s: number };
 
 function walk(segs: Seg[]): [number, number] {
@@ -161,6 +189,10 @@ export class Track {
   readonly hazards: Placed<Hazard>[];
   readonly zones: Placed<Zone>[];
   readonly cuts: Cut[];
+  /** Các cổng trọng lực. */
+  readonly shifts: Shift[] = [];
+  /** Những đoạn mà mặt đường không nằm ngang, kèm khung ở đầu đoạn. */
+  private readonly rolled: { s: number; g: Seg; at: Frame }[] = [];
   /** Tổng thời gian một vòng thời tiết, tính bằng tick. */
   readonly cycle: number;
   private readonly samples: Sample[] = [];
@@ -199,6 +231,24 @@ export class Track {
       yaw = e.yaw;
       s0 += g.len;
     }
+    let lean = 0;
+    let at: Frame | null = null;
+    s0 = 0;
+    for (const g of this.segs) {
+      if (g.roll && !at) {
+        const p = this.pointAt(s0);
+        at = { p: [p.x, p.y, p.z], r: [-Math.cos(p.yaw), 0, Math.sin(p.yaw)], u: [0, 1, 0], f: [Math.sin(p.yaw), 0, Math.cos(p.yaw)] };
+      }
+      if (at) {
+        this.rolled.push({ s: s0, g, at });
+        at = advance(at, g, g.len);
+      }
+      s0 += g.len;
+      if (!g.roll) continue;
+      lean = Math.round(lean + (g.roll * 180) / Math.PI) % 360;
+      this.shifts.push({ s: s0 - g.len, end: s0, lean });
+      if (!lean) at = null;
+    }
     for (const g of this.gaps) {
       const m = this.pointAt(g.mid);
       this.anchors.push({ x: m.x, y: this.hill(g.mid) + 12, z: m.z, kind: 'sky', from: def.leap ? g.mid - 11 : g.from - 24, to: g.to + 1, r: 0 });
@@ -230,6 +280,30 @@ export class Track {
     const [b, yb] = hills[i]!;
     const k = (u - a) / (b - a);
     return ya + (yb - ya) * k * k * (3 - 2 * k);
+  }
+  /**
+   * Luật đua tính trên đường trải phẳng, nên lái trên tường hay dưới đảo vẫn y như thường.
+   * Hàm này cho ma trận 4x4 (xếp theo cột) đưa điểm trên đường phẳng ở s tới chỗ vẽ thật; null là chỗ đó vốn nằm ngang.
+   */
+  twist(s: number): number[] | null {
+    const q = this.wrap(s);
+    const e = this.rolled.find((o) => q >= o.s && q < o.s + o.g.len);
+    if (!e) return null;
+    const v = advance(e.at, e.g, q - e.s);
+    const o = this.pointAt(q);
+    const [sin, cos] = [Math.sin(o.yaw), Math.cos(o.yaw)];
+    // Mỗi cột là ảnh của một trục: trục x phẳng = -cos·phải + sin·tới, trục z phẳng = sin·phải + cos·tới.
+    const x = mix(v.r, -cos, v.f, sin);
+    const z = mix(v.r, sin, v.f, cos);
+    const y = v.u;
+    const to = [0, 1, 2].map((i) => v.p[i]! - x[i]! * o.x - y[i]! * o.y - z[i]! * o.z);
+    return [...x, 0, ...y, 0, ...z, 0, ...to, 1];
+  }
+  /** Hệ số trọng lực tại s. */
+  pull(s: number): number {
+    const low = this.def.low;
+    const u = this.wrap(s) / this.length;
+    return (this.def.gravity ?? 1) * (low && u > low.at[0] && u < low.at[1] ? low.pull : 1);
   }
   inGap(s: number): boolean {
     return this.gaps.some((g) => s > g.from && s < g.to);

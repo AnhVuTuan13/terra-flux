@@ -59,6 +59,9 @@ export class Fx {
   private skid = 0;
   private readonly m = new THREE.Matrix4();
   private readonly c = new THREE.Color();
+  /** Chỗ đang phun khói nằm trên mặt đường nghiêng. */
+  private readonly tilt = new THREE.Matrix4();
+  private tilted = false;
 
   constructor(scene: THREE.Scene) {
     this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ roughness: 1, emissive: 0xffffff, emissiveIntensity: 0.08 }), MAX_PUFFS);
@@ -75,9 +78,21 @@ export class Fx {
     for (let i = 0; i < MAX_PUFFS; i++) this.mesh.setColorAt(i, this.c.set(0xffffff));
   }
 
+  /** Từ giờ mọi hiệu ứng tính theo mặt đường này; null là mặt đất thường. */
+  stand(t: number[] | null): void {
+    this.tilted = !!t;
+    if (t) this.tilt.fromArray(t);
+  }
+
   puff(at: THREE.Vector3, v: THREE.Vector3, color: number, size: number, life = 0.5, grow = 1.6): void {
     const i = this.next++ % MAX_PUFFS;
-    this.puffs[i] = { p: at.clone(), v: v.clone(), age: 0, life, size, grow };
+    const q = { p: at.clone(), v: v.clone(), age: 0, life, size, grow };
+    if (this.tilted) {
+      q.p.applyMatrix4(this.tilt);
+      const fast = q.v.length();
+      q.v.transformDirection(this.tilt).multiplyScalar(fast);
+    }
+    this.puffs[i] = q;
     this.mesh.setColorAt(i, this.c.set(color));
     this.mesh.instanceColor!.needsUpdate = true;
   }
@@ -92,6 +107,7 @@ export class Fx {
 
   mark(x: number, y: number, z: number, yaw: number): void {
     this.m.makeRotationY(yaw).setPosition(x, y + 0.03, z);
+    if (this.tilted) this.m.premultiply(this.tilt);
     this.skids.setMatrixAt(this.skid++ % MAX_SKIDS, this.m);
     this.skids.instanceMatrix.needsUpdate = true;
   }

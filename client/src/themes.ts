@@ -247,4 +247,21 @@ export const THEMES: Record<MapId, Theme> = {
     peaks: [0x2c2140, 0x3a2c52],
     card: ['#4b2a6b', '#ff8a1f'],
   },
+  dao: {
+    ...base,
+    moods: [
+      { top: 0x2f6fe8, low: 0xd8ccff, fog: [0xcfd2ff, 150, 480], sun: [0xfff4e0, 2.8], amb: 0.62 },
+      { top: 0x4a35b0, low: 0xffb3e2, fog: [0xc9a8ee, 120, 420], sun: [0xffe2f4, 2.4], amb: 0.6 },
+    ],
+    air: ['none', 'spark'],
+    land: 'sky',
+    edge: 0xe4dcff,
+    rock: 0x7f78b8,
+    road: [0x5c6aa6, 0x55639e],
+    curb: [0xffffff, 0x22c9e8],
+    rail: [0x22c9e8, 0xffffff, 0x8b5cf0, 0xffffff],
+    plants: [],
+    dense: 0,
+    card: ['#7a5cf0', '#4de3f5'],
+  },
 };

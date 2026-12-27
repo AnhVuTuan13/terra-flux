@@ -8,9 +8,10 @@ import type { Sound } from './audio.ts';
 import { merge, tint } from './bake.ts';
 import type { Fx } from './fx.ts';
 import type { Pose } from './link.ts';
+import { bend, Hold, lay } from './twist.ts';
 import { beast, bead, bouncer, box, cone, creature, crossing, cyl, frame, gift, glow, M, toy, type Prop } from './props.ts';
 
-const DUST: Record<Look, number> = { duck: 0xffffff, crab: 0xff6a50, rock: 0xb8a898, snow: 0xffffff, pumpkin: 0xff8a1f, leaf: 0xf0a52c, cloud: 0x8a84b8, ghost: 0xe8dcff, lion: 0xffd23f, cracker: 0xff5a36, wave: 0xd8f6ff, surge: 0xeafaff, draft: 0xc8f2ff, bolt: 0xfff3a0, fist: 0xc8b48a, crack: 0xd8f4ff, sink: 0xe9bf84, laser: 0xff5f7f, gate: 0xffc44a, vine: 0x74cf58, log: 0x8fc45a, cactus: 0x4bab5e };
+const DUST: Record<Look, number> = { duck: 0xffffff, crab: 0xff6a50, rock: 0xb8a898, snow: 0xffffff, pumpkin: 0xff8a1f, leaf: 0xf0a52c, cloud: 0x8a84b8, ghost: 0xe8dcff, lion: 0xffd23f, cracker: 0xff5a36, wave: 0xd8f6ff, surge: 0xeafaff, draft: 0xc8f2ff, bolt: 0xfff3a0, fist: 0xc8b48a, crack: 0xd8f4ff, sink: 0xe9bf84, laser: 0xff5f7f, gate: 0xffc44a, vine: 0x74cf58, log: 0x8fc45a, cactus: 0x4bab5e, meteor: 0x8ff0ff, pylon: 0xff7fd0, pulse: 0xffb3e6 };
 /** Lời báo khi vật ở ngay phía trước. */
 export const WARN: Record<Look, string> = {
   duck: 'Đàn vịt qua đường',
@@ -35,6 +36,9 @@ export const WARN: Record<Look, string> = {
   vine: 'Dây leo quật ngang',
   log: 'Cây đổ chắn đường',
   cactus: 'Xương rồng ngay làn này',
+  meteor: 'Đá bay ngang',
+  pylon: 'Cột năng lượng sắp bật',
+  pulse: 'Xung trọng lực xô',
 };
 
 function make(p: Prop, shadow = true): THREE.Group {
@@ -58,8 +62,7 @@ function ribbon(T: Track, s: number, d: number, len: number, wide: number, y: nu
     const t = (i / n) * 2 - 1;
     const w = round ? wide * Math.sqrt(Math.max(0, 1 - t * t)) * (1 + 0.1 * Math.sin(t * 9 + len)) : wide;
     for (const q of [-1, 1]) {
-      const p = T.pointAt(s + t * len, d + q * w);
-      pos.push(p.x, p.y + y, p.z);
+      pos.push(...lay(T, s + t * len, d + q * w, y));
       uv.push((q + 1) / 2, fit ? (t + 1) / 2 : (t * len) / 3);
     }
     if (i < n) idx.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
@@ -95,8 +98,7 @@ function disc(T: Track, s: number, d: number, r: number, y: number): THREE.Buffe
     for (let j = 0; j <= 32; j++) {
       const a = (j / 32) * 2 * Math.PI;
       const [b, c] = [(Math.sin(a) * i) / 4, (Math.cos(a) * i) / 4];
-      const p = T.pointAt(s + c * r, d + b * r);
-      pos.push(p.x, p.y + y, p.z);
+      pos.push(...lay(T, s + c * r, d + b * r, y));
       uv.push(0.5 + b / 2, 0.5 + c / 2);
       if (i < 4 && j < 32) idx.push(i * 33 + j, i * 33 + j + 1, i * 33 + j + 33, i * 33 + j + 1, i * 33 + j + 34, i * 33 + j + 33);
     }
@@ -147,6 +149,8 @@ function pit(ice: boolean): THREE.CanvasTexture {
 interface Actor {
   h: Placed<Hazard>;
   g: THREE.Group;
+  /** Giữ g đúng mặt đường khi đường nghiêng. */
+  hold: Hold;
   /** Vòng báo trước dưới đất. */
   mark: THREE.Mesh | null;
   arm: THREE.Mesh | null;
@@ -202,7 +206,9 @@ export class Nature {
       if (h.hit === 'push') g.children.forEach((c) => c.scale.set(1, 1, h.len! * 2));
       if (h.look === 'cracker') g.scale.z = h.len!;
       g.visible = false;
-      root.add(g);
+      const hold = new Hold();
+      hold.add(g);
+      root.add(hold);
       let mark: THREE.Mesh | null = null;
       let arm: THREE.Mesh | null = null;
       let lamp: THREE.Object3D | null = null;
@@ -268,7 +274,7 @@ export class Nature {
         root.add(arm);
         g.visible = true;
       }
-      return { h, g, mark, arm, lamp, holes, hot: false, spinX: 0, lastS: 0 };
+      return { h, g, hold, mark, arm, lamp, holes, hot: false, spinX: 0, lastS: 0 };
     });
     this.floats(root);
     for (const z of T.zones) {
@@ -278,10 +284,11 @@ export class Nature {
       if (z.kind === 'swirl') {
         map = paint(256, 256, (c) => {
           const g = c.createRadialGradient(128, 128, 8, 128, 128, 128);
-          g.addColorStop(0, '#06364f');
-          g.addColorStop(0.35, '#1583b5');
-          g.addColorStop(0.85, '#35c3ea');
-          g.addColorStop(1, '#35c3ea00');
+          const [a, b, e] = T.id === 'dao' ? ['#2a0a5c', '#7a2fd0', '#c77dff'] : ['#06364f', '#1583b5', '#35c3ea'];
+          g.addColorStop(0, a!);
+          g.addColorStop(0.35, b!);
+          g.addColorStop(0.85, e!);
+          g.addColorStop(1, `${e}00`);
           c.fillStyle = g;
           c.fillRect(0, 0, 256, 256);
           c.strokeStyle = '#ffffffd0';
@@ -484,6 +491,9 @@ export class Nature {
     this.sway(tick);
     this.actors.forEach((a, i) => {
       const q = me ? spotAt(T, a.h, i, tick) : null;
+      const t = q && T.twist(q.s);
+      a.hold.follow(t);
+      this.fx.stand(t);
       if (a.h.look === 'fist') this.fist(a, q, tick);
       else a.g.visible = !!q;
       if (a.lamp) a.lamp.visible = !!q && q.warn > 0 && q.k < 0.75 && Math.floor(tick / 14) % 2 === 0;
@@ -527,6 +537,7 @@ export class Nature {
         this.blast(a, q, p, tick, near, loud, start, dt, now);
       }
     });
+    this.fx.stand(null);
   }
 
   private cross(a: Actor, q: Spot, p: { x: number; y: number; z: number; yaw: number }, tick: number, loud: number): void {
@@ -545,15 +556,16 @@ export class Nature {
       this.sound.drum(loud);
     }
     const jump = Math.sin(Math.min(1, (beat % 1) / 0.45) * Math.PI);
-    const float = look === 'ghost' || look === 'cloud';
+    const float = look === 'ghost' || look === 'meteor' || look === 'cloud';
     const step = on ? Math.abs(Math.sin(t * 1.6)) : 0;
     a.g.position.set(p.x, p.y + (float ? 0.35 + Math.sin(t * 0.5) * 0.25 : look === 'lion' ? jump * 1.1 : step * 0.12), p.z);
     // Cua đi ngang, mây và ma nhìn về phía xe; còn lại nhìn theo hướng đi.
-    const face = look === 'crab' || look === 'cloud' || look === 'ghost' ? Math.PI : (-q.side * Math.PI) / 2;
+    const face = look === 'crab' || look === 'meteor' || look === 'cloud' || look === 'ghost' ? Math.PI : (-q.side * Math.PI) / 2;
     a.g.rotation.set(0, p.yaw + face, look === 'duck' ? Math.sin(t * 1.6) * (on ? 0.09 : 0.03) : look === 'lion' ? Math.sin(t * 2) * 0.05 : 0);
     // Ra ngoài mép đường thì thu nhỏ rồi quay lại.
     const far = HALF_WIDTH + 3.4 + (q.d * q.side > 0 ? (a.h.trail ?? 0) : 0) - Math.abs(q.d);
     const edge = a.h.wait && q.d * q.side < 0 ? Math.min(1, q.warn * 5) : Math.min(1, far / 1.4 + 0.02);
+    if (look === 'meteor') a.g.children.forEach((c) => c.rotation.set(0, tick * 0.03, 0));
     a.g.scale.setScalar(Math.max(0.01, edge) * (look === 'lion' ? 1.05 : look === 'duck' ? 1 : q.r * 0.95));
   }
 
@@ -740,6 +752,16 @@ export class Nature {
       if (q.hot && q.k < 0.12) this.shake = Math.max(this.shake, near < 25 ? 0.4 : 0);
       return;
     }
+    if (look === 'pylon') {
+      a.g.visible = true;
+      // Đế luôn thấy khi báo trước, cột chỉ phóng lên lúc bật.
+      a.g.children[1]!.scale.y = q.hot ? Math.min(1, q.k * 12, (1 - q.k) * 8) : 0.02 + q.warn * 0.06;
+      if (start) {
+        this.sound.zap(loud * 0.7);
+        this.fx.burst(v1.set(p.x, p.y + 0.6, p.z), DUST.pylon, 12, 8, 0.3);
+      }
+      return;
+    }
     if (look === 'bolt') {
       a.g.visible = q.hot;
       a.g.scale.set(1, 1 + (Math.floor(tick) % 3) * 0.1, 1);
@@ -798,13 +820,17 @@ export class Nature {
       const c = T.crates[id]!;
       const p = T.pointAt(c.s, c.d);
       const ready = on && w.tick >= w.crates[id]!;
+      const t = T.twist(c.s);
       if (!ready && this.pop[i]! > 0.6 && on) {
         const mine = w.cars.find((q) => Math.hypot(q.x - me.x, q.z - me.z) < 1.5);
         if (Math.hypot(p.x - me.x, p.z - me.z) < 5) this.sound.treat(!mine?.slow);
-        this.fx.burst(v1.set(p.x, p.y + 1.2, p.z), def.look === 'candy' ? 0xff7fd0 : 0xffd23f, 8, 7, 0.22);
+        this.fx.stand(t);
+        this.fx.burst(v1.set(p.x, p.y + 1.2, p.z), def.look === 'candy' ? 0xff7fd0 : def.look === 'crystal' ? 0x4de3f5 : 0xffd23f, 8, 7, 0.22);
+        this.fx.stand(null);
       }
       this.pop[i] = ready ? Math.min(1, this.pop[i]! + dt * 4) : Math.max(0, on ? 0 : this.pop[i]! - dt * 3);
       const m = M(p.x, p.y + 1.35 + Math.sin(w.tick * 0.06 + i) * 0.15, p.z, Math.max(0.001, this.pop[i]! * 0.82), undefined, undefined, w.tick * 0.04 + i);
+      if (t) bend(T, c.s, m);
       for (const g of this.gifts) g.setMatrixAt(i, m);
     });
     for (const g of this.gifts) g.instanceMatrix.needsUpdate = true;
@@ -833,7 +859,7 @@ export class Nature {
   tip(w: World, me: number): string {
     const T = this.T;
     const c = w.cars[me]!;
-    if (c.cut > 0) return T.cuts[c.cut - 1]!.side ? 'Đường đất: hẹp, chậm hơn nhưng ngắn hơn' : 'Đường mây không có rào, giữ xe ở giữa';
+    if (c.cut > 0) return T.cuts[c.cut - 1]!.side ? T.id === 'dao' ? 'Đường đá nổi: hẹp nhưng ngắn hơn' : 'Đường đất: hẹp, chậm hơn nhưng ngắn hơn' : 'Đường mây không có rào, giữ xe ở giữa';
     let out = '';
     T.hazards.forEach((h, i) => {
       if (h.hit !== 'lift') return;
@@ -848,14 +874,14 @@ export class Nature {
       if (Math.abs(T.along(c.s, z.s)) > z.len || Math.abs(c.d - z.d) > z.wide) continue;
       const on = !z.when || z.when.includes(weatherAt(T, w.tick).i);
       if (!on) continue;
-      if (z.way) return 'Băng chuyền ngược: đổi sang làn xanh';
-      if (z.kind === 'flow') return z.look === 'neon' ? 'Băng chuyền đang đẩy xe đi tới' : z.look === 'sand' ? 'Trượt cát: xe lao nhanh hơn' : 'Dòng nước đang đẩy xe đi tới';
+      if (z.way) return T.id === 'dao' ? 'Sàn đang đẩy ngược: đổi sang làn xanh' : 'Băng chuyền ngược: đổi sang làn xanh';
+      if (z.kind === 'flow') return T.id === 'dao' ? 'Luồng trọng lực đang đẩy xe đi tới' : z.look === 'neon' ? 'Băng chuyền đang đẩy xe đi tới' : z.look === 'sand' ? 'Trượt cát: xe lao nhanh hơn' : 'Dòng nước đang đẩy xe đi tới';
       if (z.kind === 'pool') return 'Vũng nước: tay lái nhẹ, đừng bẻ gấp';
       if (z.kind === 'slick') return 'Lá khô trơn: giữ tay lái thẳng';
       if (z.kind === 'haunt') return 'Đường ma ám đang kéo xe, lái ngược lại';
       if (z.kind === 'ice') return 'Trên băng: giữ Shift để drift thì mới ôm được cua';
       if (z.look === 'web') return 'Mạng nhện dính bánh';
-      if (z.kind === 'swirl') return 'Dòng xoáy: thoát ra phía giữa đường';
+      if (z.kind === 'swirl') return T.id === 'dao' ? 'Xoáy trọng lực: thoát ra phía giữa đường' : 'Dòng xoáy: thoát ra phía giữa đường';
     }
     const fork = T.cuts.find((q) => q.side && T.along(q.from, c.s) > -8 && T.along(q.from, c.s) < 60);
     if (fork) return `Bám sát mép ${fork.side > 0 ? 'phải' : 'trái'} để vào đường tắt`;

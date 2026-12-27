@@ -22,6 +22,7 @@ const MAP_SONG: Record<MapId, SongId> = {
   tet: 'playful',
   ma: 'otoon',
   pho: 'arcade',
+  dao: 'arcade',
 };
 /** Chạy một mình không có máy là đua với đồng hồ nên dùng nhạc arcade. */
 export const raceSong = (map: MapId, cars: number): SongId => (cars < 2 ? 'arcade' : MAP_SONG[map]);

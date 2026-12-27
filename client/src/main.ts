@@ -675,6 +675,9 @@ function hud(w: World, me: number): void {
   let bad = false;
   const danger = view.danger(w, me);
   const wild = view.nature.danger(w, me);
+  // Báo trước mỗi lần mặt đường sắp lật.
+  const turn = T.shifts.find((q) => T.along(q.end, c.s) > 0 && T.along(q.s, c.s) < 55);
+  const shift = !turn ? '' : { 90: '➡ Cổng trọng lực: chạy lên tường', 180: '⬆ Cổng trọng lực: lộn ngược', 0: '⬇ Cổng trọng lực: về mặt đất' }[turn.lean] ?? '';
   const away = !c.cut && Math.cos(c.yaw - T.pointAt(c.s).yaw) < -0.3;
   if (w.tick < w.go) text = '';
   else if (performance.now() < flash.until) ({ text, bad } = flash);
@@ -684,7 +687,8 @@ function hud(w: World, me: number): void {
   else if (c.slow) [text, bad] = ['Xe đang bị chậm', true];
   else if (wild && (!danger || wild.far < danger.far)) [text, bad] = [`${wild.text} ${Math.round(wild.far)} m`, true];
   else if (danger) [text, bad] = [`${danger.kind === WALL ? 'Gờ chắn' : 'Vũng nhớt'} phía trước ${Math.round(danger.far)} m`, true];
-  else if (toGap < 80 && !c.hook) text = T.def.leap ? `Vực ${Math.round(toGap)} m: lấy đà, bấm ${boostKey} đúng vạch xanh` : 'Vực phía trước: tăng tốc hoặc móc bóng';
+  else if (shift) text = shift;
+  else if (toGap < 80 && !c.hook) text = T.def.low ? `Vực ${Math.round(toGap)} m, trọng lực thấp: giữ thẳng lái, xe tự bay qua` : T.def.leap ? `Vực ${Math.round(toGap)} m: lấy đà, bấm ${boostKey} đúng vạch xanh` : 'Vực phía trước: tăng tốc hoặc móc bóng';
   $('msg').textContent = text;
   $('msg').classList.toggle('bad', bad);
 

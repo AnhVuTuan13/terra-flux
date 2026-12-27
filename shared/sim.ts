@@ -581,7 +581,7 @@ function drive(w: World, T: Track, air: Air, slot: number, rank: number): void {
   }
   c.flux = Math.min(c.flux, flux0 + TUNE.fluxRate * DT);
   if (cut && !cut.side) follow(cut, c);
-  if (c.ground === 0) c.vy -= TUNE.gravity * (T.def.gravity ?? 1) * DT;
+  if (c.ground === 0) c.vy -= TUNE.gravity * T.pull(c.s) * DT;
 
   if (c.hook === 1) swing(T, c);
   else if (c.hook === 2) tow(w, c);
@@ -958,7 +958,7 @@ function treat(w: World, T: Track, slot: number): void {
   }
   const [low, high] = TUNE.moneyFlux as [number, number];
   c.flux = Math.min(MAX_FLUX, c.flux + (T.def.treats!.look === 'money' ? low + (high - low) * roll(w.tick, slot + 17) : TUNE.treatFlux));
-  if (T.def.treats!.look !== 'star') c.mini = Math.max(c.mini, 0.6);
+  if (T.def.treats!.look !== 'star' && T.def.treats!.look !== 'crystal') c.mini = Math.max(c.mini, 0.6);
 }
 function pick(w: World, slot: number, rank: number, lead: number): number {
   const c = w.cars[slot]!;

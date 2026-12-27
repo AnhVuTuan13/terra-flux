@@ -2,7 +2,7 @@
  * Dữ liệu của từng bản đồ: hình vòng đua, độ cao, chướng ngại, lợi thế, thời tiết.
  * Vị trí u là tỉ lệ vòng 0..1, d là mét lệch phải tim đường (đường rộng từ -8 đến 8).
  */
-export const MAP_IDS = ['xuan', 'ha', 'thu', 'dong', 'nui', 'bien', 'troi', 'rung', 'cat', 'tet', 'ma', 'pho'] as const;
+export const MAP_IDS = ['xuan', 'ha', 'thu', 'dong', 'nui', 'bien', 'troi', 'rung', 'cat', 'tet', 'ma', 'pho', 'dao'] as const;
 export type MapId = (typeof MAP_IDS)[number];
 /** any: mỗi trận một bản đồ ngẫu nhiên. */
 export type MapPick = MapId | 'any';
@@ -10,7 +10,7 @@ export type MapPick = MapId | 'any';
 export const MAP_GROUPS: { name: string; note: string; maps: MapId[] }[] = [
   { name: 'Bốn mùa', note: 'Thời tiết đổi liên tục', maps: ['xuan', 'ha', 'thu', 'dong'] },
   { name: 'Địa hình', note: 'Thử tay lái', maps: ['nui', 'bien', 'troi', 'rung', 'cat'] },
-  { name: 'Lễ hội và tương lai', note: 'Nhiều bất ngờ', maps: ['tet', 'ma', 'pho'] },
+  { name: 'Lễ hội và tương lai', note: 'Nhiều bất ngờ', maps: ['tet', 'ma', 'pho', 'dao'] },
 ];
 
 export interface Seg {
@@ -21,13 +21,17 @@ export interface Seg {
   turn: number;
   /** Đoạn thẳng có vực ở giữa. */
   gap?: boolean;
+  /** Đoạn thẳng lật nghiêng dần chừng này (radian), dương là nghiêng sang phải; cộng dồn cả vòng phải tròn 360 độ. */
+  roll?: number;
 }
 const deg = Math.PI / 180;
 export const line = (len: number): Seg => ({ len, r: 0, turn: 0 });
 const arc = (r: number, a: number): Seg => ({ len: r * Math.abs(a) * deg, r, turn: a * deg });
+/** Đoạn thẳng lật dần mặt đường đi a độ. */
+const roll = (len: number, a: number): Seg => ({ ...line(len), roll: a * deg });
 const gap = (len: number): Seg => ({ len, r: 0, turn: 0, gap: true });
 
-export type Look = 'duck' | 'fist' | 'rock' | 'wave' | 'surge' | 'draft' | 'crab' | 'cloud' | 'bolt' | 'leaf' | 'snow' | 'lion' | 'cracker' | 'ghost' | 'pumpkin' | 'crack' | 'sink' | 'laser' | 'gate' | 'vine' | 'log' | 'cactus';
+export type Look = 'duck' | 'fist' | 'rock' | 'wave' | 'surge' | 'draft' | 'crab' | 'cloud' | 'bolt' | 'leaf' | 'snow' | 'lion' | 'cracker' | 'ghost' | 'pumpkin' | 'crack' | 'sink' | 'laser' | 'gate' | 'vine' | 'log' | 'cactus' | 'meteor' | 'pylon' | 'pulse';
 /**
  * Chướng ngại tự chạy theo đồng hồ của trận, nên máy chủ và máy người chơi luôn thấy như nhau mà không tốn mạng.
  * cross: qua lại ngang đường; roll: lăn dọc đường; blast: báo trước rồi nổ tại chỗ; stand: đứng yên.
@@ -106,11 +110,13 @@ export interface MapDef {
   hills: [number, number][];
   crates: number[];
   /** Quà riêng của bản đồ: sao, lì xì, kẹo. */
-  treats?: { look: 'star' | 'money' | 'candy'; at: [number, number][]; when?: number[] };
+  treats?: { look: 'star' | 'money' | 'candy' | 'crystal'; at: [number, number][]; when?: number[] };
   hazards: Hazard[];
   zones: Zone[];
   phases: Phase[];
   gravity?: number;
+  /** Quãng trọng lực thấp: hệ số nhân thêm vào trọng lực. */
+  low?: { at: [number, number]; pull: number };
   /** Xuống dốc nhanh hơn, lên dốc chậm hơn. */
   slope?: number;
   /** Những quãng không có rào. */
@@ -476,5 +482,50 @@ export const MAPS: Record<MapId, MapDef> = {
       { name: 'Luồng trái', sec: 12, note: 'Băng chuyền đổi hướng: làn trái chạy tới, làn phải chạy ngược' },
       { name: 'Luồng phải', sec: 12, note: 'Băng chuyền đổi hướng: làn phải chạy tới, làn trái chạy ngược' },
     ],
+  },
+  dao: {
+    name: 'Quần đảo trọng lực',
+    threat: 'Đường leo lên tường rồi lộn ngược dưới bụng đảo, đá bay, cột năng lượng, hai vực rộng',
+    boon: 'Trọng lực thấp bay rất xa; luồng trọng lực đẩy xe, tinh thể nạp Flux, đường tắt trên đá nổi',
+    plan: [null, roll(42, 90), arc(38, -45), arc(38, 90), arc(38, -45), roll(42, 90), line(8), arc(36, 40), arc(36, -80), arc(36, 40), line(8), roll(76, 180), line(16), arc(28, 90), null, arc(28, 90), line(26), gap(120), line(16), arc(36, -60), arc(36, 120), arc(36, -60), line(30), gap(120), line(70), arc(46, 180), line(44)],
+    hole: 38,
+    hills: [[0, 6], [1, 6]],
+    low: { at: [0.476, 0.8], pull: 0.45 },
+    crates: [0.04, 0.291, 0.57, 0.83],
+    treats: { look: 'crystal', at: [[0.096, -3], [0.13, 0], [0.163, 3], [0.222, 3], [0.25, -3], [0.279, 3], [0.375, 4], [0.56, 4], [0.68, -3], [0.89, 4], [0.92, -4], [0.95, 0]] },
+    hazards: [
+      { kind: 'cross', look: 'meteor', u: 0.118, r: 1.5, every: 7, hit: 'spin' },
+      { kind: 'cross', look: 'meteor', u: 0.24, r: 1.5, every: 6.5, shift: 2, hit: 'spin' },
+      { kind: 'cross', look: 'meteor', u: 0.41, r: 1.5, every: 6, shift: 4, hit: 'spin' },
+      { kind: 'blast', look: 'pylon', u: 0.147, r: 2.3, len: 1.1, every: 4.6, warn: 1.6, live: 1.5, hit: 'spin' },
+      { kind: 'blast', look: 'pylon', u: 0.265, r: 2.3, len: 1.1, every: 4.4, shift: 1.5, warn: 1.6, live: 1.5, hit: 'spin' },
+      { kind: 'blast', look: 'pylon', u: 0.635, r: 2.3, len: 1.1, every: 4.8, shift: 3, warn: 1.6, live: 1.5, hit: 'spin' },
+      { kind: 'blast', look: 'draft', u: 0.522, r: 3.2, len: 6, d: 0, every: 4, warn: 1.8, live: 2, hit: 'lift', power: 7 },
+      { kind: 'blast', look: 'pulse', u: 0.888, r: 8, len: 12, d: 0, every: 6.5, warn: 2, live: 1.3, hit: 'push', power: 8, when: [1] },
+      { kind: 'blast', look: 'pulse', u: 0.93, r: 8, len: 12, d: 0, every: 6.5, shift: 3, warn: 2, live: 1.3, hit: 'push', power: 8, when: [1] },
+    ],
+    zones: [
+      { kind: 'bloom', look: 'neon', u: 0.101, d: 4.2, len: 10, wide: 1.6 },
+      { kind: 'bloom', look: 'neon', u: 0.222, d: -4, len: 11, wide: 1.6 },
+      { kind: 'bloom', look: 'neon', u: 0.385, d: -4, len: 12, wide: 1.6 },
+      { kind: 'flow', look: 'neon', u: 0.132, d: -4.2, len: 13, wide: 1.9 },
+      { kind: 'flow', look: 'neon', u: 0.252, d: 4.2, len: 13, wide: 1.9 },
+      { kind: 'flow', look: 'neon', u: 0.442, d: 4.2, len: 12, wide: 1.9 },
+      ...[[0.704, 9], [0.816, 12]].flatMap(([u, len]): Zone[] => [
+        { kind: 'flow', look: 'neon', u: u!, d: -3.9, len: len!, wide: 3, when: [0] },
+        { kind: 'flow', look: 'neon', u: u!, d: 3.9, len: len!, wide: 3, way: -1, when: [0] },
+        { kind: 'flow', look: 'neon', u: u!, d: -3.9, len: len!, wide: 3, way: -1, when: [1] },
+        { kind: 'flow', look: 'neon', u: u!, d: 3.9, len: len!, wide: 3, when: [1] },
+      ]),
+      { kind: 'swirl', u: 0.874, d: 3.4, len: 3.6, wide: 3.6 },
+      { kind: 'swirl', u: 0.908, d: -3.4, len: 3.6, wide: 3.6 },
+      { kind: 'swirl', u: 0.942, d: 3.4, len: 3.6, wide: 3.6 },
+      { kind: 'pad', look: 'neon', u: 0.963, d: 0, len: 4, wide: 2.6 },
+    ],
+    phases: [
+      { name: 'Lõi êm', sec: 18, note: 'Lõi êm: sàn chạy tới ở làn trái' },
+      { name: 'Lõi rung', sec: 14, note: 'Lõi rung! Sàn đã đảo chiều' },
+    ],
+    cuts: [{ from: 0.59, to: 0.68, bend: 25, high: 0.8, side: 1, top: 24.5 }],
   },
 };

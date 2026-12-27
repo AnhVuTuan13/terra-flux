@@ -13,6 +13,7 @@ import { Kart } from './kart.ts';
 import { StartLights } from './lights.ts';
 import type { Pose } from './link.ts';
 import { Nature } from './nature.ts';
+import { bend, Hold } from './twist.ts';
 import type { Scenery } from './scenery.ts';
 
 export const TEAM_COLORS = [0x3e8bff, 0xf0433a, 0xffc414, 0x35b85a];
@@ -29,6 +30,8 @@ const ease = (v: number): number => {
 
 interface Rig {
   kart: Kart;
+  /** Giữ xe đúng mặt đường khi đường nghiêng. */
+  hold: Hold;
   rope: THREE.Mesh;
   tip: THREE.Mesh;
   label: THREE.Sprite | null;
@@ -50,6 +53,7 @@ interface Rig {
 }
 interface Block {
   g: THREE.Group;
+  hold: Hold;
   kind: number;
   born: number;
   at: THREE.Vector3;
@@ -143,6 +147,8 @@ export class RaceView {
   private camY = 0;
   private shake = 0;
   private time = 0;
+  /** Mặt đường dưới từng xe; null là nằm ngang. */
+  private lean: (number[] | null)[] = [];
   private fov = 62;
   private fresh = true;
   private key = '';
@@ -200,7 +206,7 @@ export class RaceView {
     this.front = 0;
     this.went = world.tick >= world.go;
     this.fx.clear();
-    for (const q of this.blocks.values()) this.scene.remove(q.g);
+    for (const q of this.blocks.values()) this.scene.remove(q.hold);
     this.blocks.clear();
     if (key === this.key) {
       for (const r of this.rigs) Object.assign(r, { bumpAt: world.tick, hop: 0, hopV: 0, drift: 0, dead: 0, hook: 0, usedAt: world.tick, item: 0, spin: 0 });
@@ -225,8 +231,10 @@ export class RaceView {
       bubble.position.y = 0.95;
       bubble.visible = false;
       kart.root.add(bubble);
-      this.scene.add(kart.root, rope, tip);
-      return { kart, rope, tip, label: tag, color, bumpAt: world.tick, hop: 0, hopV: 0, drift: 0, dead: 0, pitch: 0, hook: 0, bubble, usedAt: world.tick, item: 0, spin: 0, size: 1, hit: 0 };
+      const hold = new Hold();
+      hold.add(kart.root);
+      this.scene.add(hold, rope, tip);
+      return { kart, hold, rope, tip, label: tag, color, bumpAt: world.tick, hop: 0, hopV: 0, drift: 0, dead: 0, pitch: 0, hook: 0, bubble, usedAt: world.tick, item: 0, spin: 0, size: 1, hit: 0 };
     });
     this.show(true);
   }
@@ -242,11 +250,12 @@ export class RaceView {
     if (!on) this.papers.update(0, null);
     if (!on) for (const q of this.rings) q.mesh.visible = false;
     if (!on) this.aim.visible = false;
+    if (!on) this.scene.environmentRotation.set(0, 0, 0);
   }
 
   private clear(): void {
     for (const r of this.rigs) {
-      this.scene.remove(r.kart.root, r.rope, r.tip);
+      this.scene.remove(r.hold, r.rope, r.tip);
       r.bubble.removeFromParent();
       r.kart.dispose();
       r.label?.material.map?.dispose();
@@ -262,10 +271,13 @@ export class RaceView {
     const go = !wait && !this.went;
     this.went = !wait;
     this.lights.update(w, k);
+    this.lean = poses.map((p, i) => (p && w.cars[i]!.cut <= 0 ? this.T.twist(this.T.locate(p.x, p.z, w.cars[i]!.s).s) : null));
     w.cars.forEach((c, i) => {
       const r = this.rigs[i];
       const p = poses[i];
       if (!r || !p) return;
+      r.hold.follow(this.lean[i]!);
+      this.fx.stand(this.lean[i]!);
       const speed = speedOf(c);
       const near = Math.hypot(p.x - poses[me]!.x, p.z - poses[me]!.z);
       const root = r.kart.root;
@@ -313,7 +325,10 @@ export class RaceView {
       const end = c.done || (late && !retired(c)) ? outcome(w, this.mode, i) : null;
       const sad = !!end && isSad(end);
       r.kart.update(dt, { steer: c.st, speed, drift: c.drift, boost: push, bump: Math.max(r.hit, c.spin ? 1 : 0), cheer: end ? !sad : wait && clock < INTRO.turn + 0.4 && (i === me || (i + Math.floor(clock * 1.4)) % 3 === 0), sad, cup: end === 'win' });
-      if (i === me) this.papers.update(dt, end === 'win' ? root.position : null);
+      if (i === me) {
+        this.papers.update(dt, end === 'win' ? root.position : null);
+        this.tip(this.papers.mesh, i);
+      }
       r.hit = 0;
 
       const fx = Math.sin(p.yaw);
@@ -342,6 +357,7 @@ export class RaceView {
       }
       this.rope(w, r, i, poses, near);
     });
+    this.fx.stand(null);
     this.nature.update(w, w.tick - 1 + k, poses[me]!, dt);
     this.flash = Math.max(this.flash, this.nature.flash);
     this.shake = Math.max(this.shake, this.nature.shake);
@@ -360,10 +376,32 @@ export class RaceView {
     }
     this.camera(w, poses[me]!, me, dt, camera);
     const p = this.intro(w, clock, poses[me]!, me, camera);
-    sun.position.set(p.x + 22, p.y + 42, p.z + 16);
     sun.target.position.set(p.x, p.y, p.z);
+    a.set(22, 42, 16);
+    const lean = this.lean[me];
+    if (lean) {
+      // Cả camera lẫn nắng cùng nghiêng theo mặt đường, nên trái phải và ánh sáng quanh xe vẫn như trên đất bằng.
+      m4.fromArray(lean);
+      turn.setFromRotationMatrix(m4);
+      camera.position.applyMatrix4(m4);
+      camera.quaternion.premultiply(turn);
+      sun.target.position.applyMatrix4(m4);
+      a.applyQuaternion(turn);
+      this.scene.environmentRotation.setFromQuaternion(turn);
+    } else this.scene.environmentRotation.set(0, 0, 0);
+    sun.position.copy(sun.target.position).add(a);
     sun.target.updateMatrixWorld();
     this.fresh = false;
+  }
+
+  /** Đặt nghiêng theo mặt đường dưới xe i một vật vừa được đặt như trên đường phẳng. */
+  private tip(o: THREE.Object3D, i: number): void {
+    o.quaternion.identity();
+    const t = this.lean[i];
+    if (!t) return;
+    m4.fromArray(t);
+    o.position.applyMatrix4(m4);
+    o.quaternion.setFromRotationMatrix(m4);
   }
 
   private rope(w: World, r: Rig, i: number, poses: Pose[], near: number): void {
@@ -378,6 +416,8 @@ export class RaceView {
     else {
       const o = poses[c.hookId]!;
       b.set(o.x - Math.sin(o.yaw) * 1.1, o.y + 0.8, o.z - Math.cos(o.yaw) * 1.1);
+      const t = this.lean[c.hookId];
+      if (t) b.applyMatrix4(m4.fromArray(t));
     }
     // Dây phóng ra trong 0,1 giây đầu.
     b.lerpVectors(a, b, Math.min(1, 0.15 + c.hookT / 0.1));
@@ -414,6 +454,7 @@ export class RaceView {
         const q = this.rings.reduce((x, y) => (y.age > x.age ? y : x));
         q.age = 0;
         q.mesh.position.set(p.x, p.y + 0.25, p.z);
+        this.tip(q.mesh, i);
         this.fx.burst(a.set(p.x, p.y + 0.2, p.z), 0xe2c08a, 18, 9, 0.5);
         this.sound.rumble(loud);
         r.hopV = 5;
@@ -423,7 +464,11 @@ export class RaceView {
       case BOLT:
         this.flash = 1;
         this.sound.thunder();
-        for (const o of w.cars) if (o.slow) this.fx.burst(a.set(o.x, o.y + 1, o.z), 0xffe03a, 10, 7, 0.3);
+        w.cars.forEach((o, n) => {
+          this.fx.stand(this.lean[n]!);
+          if (o.slow) this.fx.burst(a.set(o.x, o.y + 1, o.z), 0xffe03a, 10, 7, 0.3);
+        });
+        this.fx.stand(this.lean[i]!);
         break;
       default:
         this.sound.shot(loud);
@@ -434,12 +479,15 @@ export class RaceView {
     this.spots.forEach((q, i) => {
       const ready = w.tick >= w.crates[q.id]!;
       const p = this.T.pointAt(q.s, q.d);
+      this.fx.stand(this.T.twist(q.s));
       if (!ready && this.popped[i]! > 0.5) this.fx.burst(a.set(p.x, p.y + 1.2, p.z), 0xffd23f, 9, 7, 0.26);
       // Hộp hiện lại thì phồng dần lên.
       this.popped[i] = ready ? Math.min(1, this.popped[i]! + 0.06) : 0;
       m4.compose(a.set(p.x, p.y + 1.4 + Math.sin(w.tick * 0.06 + i) * 0.14, p.z), turn.setFromAxisAngle(UP, w.tick * 0.025 + i), b.setScalar(Math.max(0.001, this.popped[i]!)));
+      bend(this.T, q.s, m4);
       this.boxes.setMatrixAt(i, m4);
     });
+    this.fx.stand(null);
     this.boxes.instanceMatrix.needsUpdate = true;
   }
 
@@ -492,12 +540,15 @@ export class RaceView {
       live.add(q.id);
       const flies = q.kind === BALL || q.kind === BEE;
       const p = this.T.pointAt(q.s, q.d);
+      const t = this.T.twist(q.s);
+      this.fx.stand(t);
       let e = this.blocks.get(q.id);
       if (!e) {
-        e = { g: this.build(q), kind: q.kind, born: q.born, at: new THREE.Vector3(p.x, p.y, p.z) };
+        e = { g: this.build(q), hold: new Hold(), kind: q.kind, born: q.born, at: new THREE.Vector3(p.x, p.y, p.z) };
         e.g.position.copy(e.at);
         e.g.rotation.y = p.yaw;
-        this.scene.add(e.g);
+        e.hold.add(e.g);
+        this.scene.add(e.hold);
         this.blocks.set(q.id, e);
         if (q.kind === WALL) {
           this.fx.burst(e.at, 0xe2c08a, 14, 6, 0.5);
@@ -505,6 +556,7 @@ export class RaceView {
         }
       }
       e.born = q.born;
+      e.hold.follow(t);
       const age = w.tick - q.born;
       const end = Math.min(1, (LIFE[q.kind]! - age) / 25);
       if (flies) {
@@ -533,12 +585,14 @@ export class RaceView {
     if (this.warned > w.tick) this.warned = -99;
     for (const [id, e] of this.blocks) {
       if (live.has(id)) continue;
+      this.fx.stand(e.hold.matrix.toArray());
       const color = { [WALL]: 0xc98a55, [TRAP]: 0x8b5cf0, [BALL]: 0xff5a5a, [BEE]: 0xffc414 }[e.kind]!;
       if (w.tick - e.born < LIFE[e.kind]! - 3) this.fx.burst(b.copy(e.g.position).setY(e.at.y + 0.8), color, e.kind === WALL ? 18 : 10, 8, e.kind === WALL ? 0.45 : 0.3);
-      this.scene.remove(e.g);
+      this.scene.remove(e.hold);
       (e.g.children[0] as THREE.Mesh).geometry.dispose();
       this.blocks.delete(id);
     }
+    this.fx.stand(null);
   }
 
   /** Vòng ngắm quanh thứ sắp móc được. */
@@ -551,6 +605,7 @@ export class RaceView {
     else {
       const o = poses[t.id]!;
       this.aim.position.set(o.x, o.y + 1, o.z);
+      this.tip(this.aim, t.id);
     }
     this.aim.scale.setScalar((t.hook === 1 ? 1 : 1.1) * (1 + Math.sin(w.tick * 0.2) * 0.08));
     void dt;
@@ -604,7 +659,7 @@ export class RaceView {
     if (t >= INTRO.end || calm.matches) return p;
     const T = this.T;
     if (t < INTRO.grid) {
-      const mark = T.gaps[0]?.from ?? T.hazards[0]?.s ?? T.length * 0.4;
+      const mark = T.shifts[0]?.s ?? T.gaps[0]?.from ?? T.hazards[0]?.s ?? T.length * 0.4;
       const s = mark - 88 + 56 * (t / INTRO.grid);
       const at = T.pointAt(T.wrap(s));
       const to = T.pointAt(T.wrap(s + 34));

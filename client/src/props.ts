@@ -266,6 +266,19 @@ export function creature(look: Look): Prop {
       const s = new THREE.Shape([[0, 0], [1.5, 4.2], [0.5, 4.2], [2.2, 9], [0.9, 9], [2.6, 15], [0.2, 15], [-1, 8], [0.3, 8], [-0.8, 3.6], [0.35, 3.6]].map(([x, y]) => new THREE.Vector2(x, y)));
       return { glow: tint(new THREE.ExtrudeGeometry(s, { depth: 0.4, bevelEnabled: false }), 0xfff3a0) };
     }
+    case 'meteor':
+      return {
+        solid: merge([tint(chunk, 0x8d86c4, M(0, 1, 0, 0.95)), tint(chunk, 0x6f68a8, M(0.25, 1.25, 0.2, 0.8, 0.78, 0.8, 1)), tint(chunk, 0xa49edb, M(-0.3, 0.8, 0.1, 0.78, 0.8, 0.78, 2))]),
+        glow: merge(turn(5, (a, i) => tint(cone(0.16, 0.7, 5), 0x5ff2ff, M(Math.sin(a) * 0.8, 1 + Math.cos(a) * 0.8, i % 2 ? 0.4 : -0.35, 1, 1, 1, 0, 0, -a)))),
+      };
+    case 'pylon':
+      return {
+        solid: merge([tint(cyl(2.1, 2.3, 0.3, 20), 0x3a3f78, M(0, 0.12, 0)), tint(cyl(1.5, 2, 0.4, 20), 0xdfe6ff, M(0, 0.4, 0))]),
+        glow: merge([tint(cyl(1.05, 1.25, 5.4, 16), 0xff5fc8, M(0, 3.2, 0)), tint(cyl(0.5, 0.6, 6.4, 12), 0xffffff, M(0, 3.7, 0)), ...[1.4, 3, 4.6].map((y) => tint(ring(1.55, 0.13), 0xffd23f, M(0, y, 0, 1, 1, 1, 0, Math.PI / 2)))]),
+      };
+    case 'pulse':
+      // Dài 1 mét dọc đường, được kéo giãn theo bề dài vùng.
+      return { glow: merge([[0.5, 0.42, 0xff5fc8], [1.25, 0.34, 0xffa3e0], [1.95, 0.26, 0xffffff]].map(([y, r, c]) => tint(cyl(r!, r!, 1, 10), c!, M(0, y!, 0, 1, 1, 1, 0, Math.PI / 2)))) };
     case 'crack':
     case 'sink':
       return {};
@@ -345,13 +358,14 @@ export function beast(): Prop {
   };
 }
 
-export function gift(look: 'star' | 'money' | 'candy'): Prop {
+export function gift(look: 'star' | 'money' | 'candy' | 'crystal'): Prop {
   if (look === 'star') {
     const s = new THREE.Shape(Array.from({ length: 10 }, (_, i) => new THREE.Vector2(Math.sin((i * Math.PI) / 5) * (i % 2 ? 0.45 : 1), Math.cos((i * Math.PI) / 5) * (i % 2 ? 0.45 : 1))));
     const g = new THREE.ExtrudeGeometry(s, { depth: 0.24, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 2 });
     g.translate(0, 0, -0.12);
     return { glow: tint(g, 0xffe25a) };
   }
+  if (look === 'crystal') return { glow: merge([tint(cone(0.62, 1.1, 6), 0x4de3f5, M(0, 0.55, 0)), tint(cone(0.62, 0.8, 6), 0x1fb4dc, M(0, -0.4, 0, 1, 1, 1, 0, Math.PI)), tint(ring(0.95, 0.07), 0xffffff, M(0, 0, 0, 1, 1, 1, 0, Math.PI / 2 - 0.3))]) };
   if (look === 'money') return { solid: merge([tint(box(1.1, 1.6, 0.16, 0.06), 0xe3342f), tint(box(1.14, 0.12, 0.2, 0.03), 0xffd23f, M(0, 0.42, 0)), tint(cyl(0.3, 0.3, 0.22, 20), 0xffd23f, M(0, -0.12, 0, 1, 1, 1, 0, Math.PI / 2))]) };
   return { solid: merge([tint(orb, 0xff7fd0, M(0, 0, 0, 0.62)), tint(ring(0.52, 0.12), 0xffffff, M(0, 0, 0, 1, 1, 1, 0.5)), ...[-1, 1].map((q) => tint(cone(0.42, 0.6, 10), 0x8b5cf0, M(q * 0.85, 0, 0, 1, 1, 1, 0, 0, q * (Math.PI / 2))))]) };
 }

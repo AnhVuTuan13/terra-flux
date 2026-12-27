@@ -176,3 +176,75 @@ describe('chướng ngại và địa hình mới', () => {
     }
   });
 });
+
+describe('Quần đảo trọng lực', () => {
+  const T = trackOf('dao');
+  const real = (s: number, d: number, y = 0): number[] => {
+    const p = T.pointAt(s, d);
+    const h = p.y + y;
+    const t = T.twist(s);
+    return t ? [0, 1, 2].map((i) => t[i]! * p.x + t[4 + i]! * h + t[8 + i]! * p.z + t[12 + i]!) : [p.x, h, p.z];
+  };
+  const far = (a: number[], b: number[]): number => Math.hypot(...a.map((v, i) => v - b[i]!));
+
+  it('mặt đường liền mạch qua mọi chỗ lật, và nối khít lại với đường phẳng', () => {
+    const near = (s: number): boolean => T.gaps.some((g) => s > g.from - 2 && s < g.to + 2);
+    for (const d of [-8, 0, 8]) for (let s = 0; s < T.length; s += 0.5) if (!near(s)) expect(far(real(s, d), real(s + 0.5, d)), String(s)).toBeLessThan(0.75);
+  });
+  it('khoảng cách và trái phải trên tường giữ y như trên đường phẳng', () => {
+    for (const q of T.shifts) for (const s of [q.s + 1, (q.s + q.end) / 2, q.end + 3]) {
+      expect(far(real(s, -6), real(s, 6))).toBeCloseTo(12, 5);
+      expect(far(real(s, 0), real(s, 0, 3))).toBeCloseTo(3, 5);
+      const t = T.twist(s);
+      if (!t) continue;
+      // Định thức dương: không bị lật gương, nên A vẫn là trái.
+      const [a, b, c, , e, f, g, , h, i, j] = t as [number, number, number, number, number, number, number, number, number, number, number];
+      expect(a * (f * j - g * i) - b * (e * j - g * h) + c * (e * i - f * h)).toBeCloseTo(1, 5);
+    }
+  });
+  it('có đoạn dựng đứng, đoạn lộn ngược rồi về mặt đất; tường leo cao', () => {
+    expect(T.shifts.map((q) => q.lean)).toEqual([90, 180, 0]);
+    const up = (s: number): number => T.twist(s)?.[5] ?? 1;
+    expect(up(T.shifts[0]!.end + 5)).toBeCloseTo(0, 5);
+    expect(up(T.shifts[1]!.end + 5)).toBeCloseTo(-1, 5);
+    expect(T.twist(T.shifts[2]!.end + 0.1)).toBeNull();
+    let top = 0;
+    for (let s = T.shifts[0]!.end; s < T.shifts[1]!.s; s += 2) top = Math.max(top, real(s, 0)[1]!);
+    expect(top).toBeGreaterThan(20);
+  });
+  it('các đoạn đường thật không đè lên nhau', () => {
+    const all = Array.from({ length: Math.floor(T.length / 4) }, (_, i) => ({ s: i * 4, p: real(i * 4, 0) }));
+    for (const a of all) for (const b of all) if (Math.abs(T.along(a.s, b.s)) > 60) expect(far(a.p, b.p)).toBeGreaterThan(HALF_WIDTH * 2 + 8);
+  });
+  it('hai vực qua được chỉ bằng chạy thẳng, không cần móc hay tăng tốc; trọng lực thấp chỉ ở quãng này', () => {
+    for (const g of T.gaps) {
+      const w = at('dao', g.from - 40, 29);
+      w.cars[0]!.flux = 0;
+      for (let t = 0; t < 240 && T.along(w.cars[0]!.s, g.to + 8) < 0; t++) {
+        run(w, 1);
+        expect(w.cars[0]!.dead).toBe(0);
+      }
+      expect(T.along(w.cars[0]!.s, g.to)).toBeGreaterThan(0);
+      expect(T.pull(g.mid)).toBeLessThan(0.5);
+    }
+    expect(T.pull(T.shifts[0]!.s)).toBe(1);
+  });
+  it('lái trên tường và dưới đảo giống hệt đường thường', () => {
+    const go = (s: number): number => {
+      const w = at('dao', s, 25);
+      run(w, 20, 0, 1);
+      return w.cars[0]!.d;
+    };
+    // Cả ba chỗ đều là đoạn thẳng.
+    for (const s of [T.shifts[1]!.s + 5, T.shifts[2]!.s + 5]) expect(go(s)).toBeCloseTo(go(20), 1);
+    expect(go(20)).toBeGreaterThan(0.5);
+  });
+  it('tinh thể nạp Flux nhưng không cho tăng tốc', () => {
+    const q = T.crates.find((c) => c.treat)!;
+    const w = at('dao', q.s - 3, 20, q.d);
+    w.cars[0]!.flux = 10;
+    run(w, 12);
+    expect(w.cars[0]!.flux).toBeGreaterThan(35);
+    expect(w.cars[0]!.mini).toBeLessThanOrEqual(0);
+  });
+});

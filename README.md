@@ -1,6 +1,6 @@
 # TERRA-FLUX
 
-Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Chín con vật ngộ nghĩnh lái năm kiểu xe đồ chơi. Có mười hai bản đồ, mỗi trận ba vòng.
+Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Chín con vật ngộ nghĩnh lái năm kiểu xe đồ chơi. Có mười ba bản đồ, mỗi trận ba vòng.
 
 ## Chạy
 
@@ -97,6 +97,7 @@ Mỗi bản đồ có hình đường, chướng ngại và lợi thế riêng. 
 | Tết Nguyên Đán | Dây pháo nổ trên đường, múa lân nhảy ngang theo nhịp trống | Lì xì khắp đường: Flux nhiều ít tùy vận may, kèm phóng nhanh |
 | Halloween | Ma bay ngang trong sương, bí ngô lăn, đường ma ám kéo xe, mạng nhện, một cái vực | Kẹo hay ghẹo: phần lớn được phóng nhanh, đôi khi bị chậm |
 | Thành phố tương lai | Tia laser quét ngang, cửa chắn tự động, băng chuyền đổi hướng | Đường năng lượng nạp Flux, bệ phóng tốc độ |
+| Quần đảo trọng lực | Đường leo lên tường rồi lộn ngược dưới bụng đảo, đá bay, cột năng lượng, hai vực rộng | Trọng lực thấp bay rất xa; luồng trọng lực đẩy xe, tinh thể nạp Flux, đường tắt trên đá nổi |
 
 Lợi thế có trần: hệ số nạp khi drift tối đa 2, Flux nạp tối đa 45 mỗi giây, tốc độ tối đa 48 m/s dù gộp bao nhiêu thứ. Các số này là `chargeMax`, `fluxRate`, `extraMax`, `maxTop` trong `TUNE`.
 
@@ -110,7 +111,7 @@ Nhạc là tệp mp3 đặt ở `client/public/music/`, đúng tên trong bảng
 | `playful.mp3` | [Playful Game Adventure](https://pixabay.com/music/upbeat-playful-game-adventure-430153/), 51604229 | Trang đầu, phòng chờ, đếm ngược, Mùa xuân, Mùa đông, Tết |
 | `snazzy.mp3` | [Snazzy Speeding](https://pixabay.com/music/upbeat-snazzy-speeding-252069/), AberrantRealities | Đồi núi, Bầu trời, Sa mạc |
 | `otoon.mp3` | [GameOtoon](https://pixabay.com/music/happy-childrens-tunes-gameotoon-481311/), SlimeyFox | Halloween |
-| `arcade.mp3` | [Music for Arcade Style Game](https://pixabay.com/music/video-games-music-for-arcade-style-game-146875/), lucadialessandro | Thành phố tương lai, hoặc đua một mình không có máy |
+| `arcade.mp3` | [Music for Arcade Style Game](https://pixabay.com/music/video-games-music-for-arcade-style-game-146875/), lucadialessandro | Thành phố tương lai, Quần đảo trọng lực, hoặc đua một mình không có máy |
 | `winner.mp3` | [Instrumental winner](https://pixabay.com/music/cartoons-instrumental-winner-11040/), 24288995 | Về nhất, đội thắng |
 | `level.mp3` | [VICTORY _ LEVEL COMPLETE MUSIC 4](https://pixabay.com/music/happy-childrens-tunes-victory-level-complete-music-4-466090/), cartoon_music | Về nhì, ba; chạy một mình xong; đợi kết quả đội |
 | `vodevil.mp3` | [Vodevil](https://pixabay.com/music/comedy-vodevil-15550/), SergeQuadrado | Về cuối, đội thua |
@@ -141,6 +142,7 @@ Thời hạn là `RACE_HOLD_MS`, `LOBBY_HOLD_MS`, `EMPTY_MS` trong `server/serve
 
 - `shared/`: luật đua, chạy giống nhau ở máy chủ và máy người chơi. Số chỉnh cảm giác lái nằm ở `TUNE` trong `sim.ts`, bản đồ khai báo trong `maps.ts`, chướng ngại và thời tiết tính từ số tick trong `hazards.ts` nên không phải gửi qua mạng.
 - `server/`: phòng chơi và nhịp 60 tick/giây.
+- Đường nghiêng và lộn ngược (Quần đảo trọng lực): luật đua vẫn tính trên đường trải phẳng, nên A/D, vật phẩm, máy lái, hồi sinh và vào lại trận đều như bản đồ khác. `roll` của một đoạn trong `maps.ts` cho biết mặt đường lật bao nhiêu độ, `Track.twist(s)` đưa từ đường phẳng ra chỗ vẽ thật; phần hình ở `client/src/twist.ts`. Cộng dồn các lần lật phải tròn 360 độ, cua trong lúc nghiêng phải tự bù cho nhau và độ cao phải giữ nguyên thì vòng mới khép kín.
 - `client/`: hình ảnh, âm thanh, điều khiển. Màu sắc, bầu trời, cây cối của từng bản đồ ở `themes.ts`. Mô hình và tiếng động đều tạo bằng mã; chỉ nhạc nền là tệp.
 
 `npm test` chạy kiểm thử, `npm run typecheck` kiểm kiểu. Thiết kế đã chốt ở [THIET-KE.md](THIET-KE.md).
