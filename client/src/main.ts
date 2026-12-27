@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DRIVER_IDS, MODES, teamScores, type DriverId, type Mode } from '../../shared/net.ts';
-import { BEE, DT, GAS, hookTarget, LAPS, order, retired, speedOf, WALL, type World } from '../../shared/sim.ts';
+import { BEE, BRAKE, DRIFT, DT, GAS, hookTarget, LAPS, order, retired, speedOf, WALL, type World } from '../../shared/sim.ts';
 import { ANCHORS, along, GAP, inGap, LENGTH, pointAt } from '../../shared/track.ts';
 import { Sound } from './audio.ts';
 import { DRIVERS } from './drivers.ts';
@@ -314,10 +314,15 @@ function hud(w: World, me: number): void {
 
   const t = c.hook || w.tick < w.go ? null : hookTarget(w, me);
   const toGap = along(GAP.from, c.s);
-  const [boostKey, itemKey, hookKey] = $('pad').hidden ? (input.arrows ? ['C', 'X', 'Z'] : ['J', 'K', 'L']) : ['Tốc', 'nút đồ', 'Móc'];
+  const [boostKey, itemKey, hookKey] = $('pad').hidden ? ['J', 'K', 'L'] : ['Tốc', 'nút đồ', 'Móc'];
   skill('boost', boostKey!, c.flux > 4 ? 1 : 0, c.boosting > 0);
   skill('hook', hookKey!, t ? 1 : 0, c.hook > 0);
   itemSlot(w, me, itemKey!);
+  // Phím bên trái sáng lên khi bấm.
+  $('m-left').classList.toggle('on', c.steer < -0.1);
+  $('m-right').classList.toggle('on', c.steer > 0.1);
+  $('m-brake').classList.toggle('on', (c.btn & BRAKE) > 0);
+  $('m-drift').classList.toggle('on', (c.btn & DRIFT) > 0);
   let hint = '';
   if (c.done) hint = '';
   else if (t) hint = `Giữ ${hookKey}: ${t.hook === 1 ? (ANCHORS[t.id]!.kind === 'sky' ? 'móc bóng bay qua vực' : 'móc bóng ôm cua') : 'cướp đà xe trước'}`;

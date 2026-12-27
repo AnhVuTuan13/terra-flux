@@ -20,14 +20,14 @@ Khi sửa mã: chạy `npm start` và `npm run dev`, mở http://127.0.0.1:5180.
 
 | Việc | Bàn phím | Tay cầm |
 |---|---|---|
-| Lái | A D, hoặc ← → | cần trái |
+| Lái | A D (hoặc ← →) | cần trái |
 | Phanh, giữ lâu thì lùi | Shift, S hoặc ↓ | LT |
 | Drift (nạp Flux) | Cách | LB |
-| Tăng tốc (giữ) | J, hoặc C | RT, A |
-| Dùng đồ | K, hoặc X | RB, X |
-| Móc kéo (giữ) | L, hoặc Z | B, Y |
+| Tăng tốc (giữ) | J | RT, A |
+| Dùng đồ | K | RB, X |
+| Móc kéo (giữ) | L | B, Y |
 
-Xe luôn tự chạy tới. Lái bằng A D thì tay phải dùng J K L; lái bằng mũi tên thì tay trái dùng C X Z. Phím ảo bật tắt trong cài đặt.
+Xe luôn tự chạy tới. Tay trái di chuyển, tay phải dùng đồ; các phím hiện sẵn ở hai bên màn hình khi đua. Phím ảo bật tắt trong cài đặt.
 
 ## Đồ trong hộp quà
 

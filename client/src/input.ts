@@ -1,13 +1,12 @@
 import { BOOST, BRAKE, DRIFT, GAS, HOOK, ITEM } from '../../shared/sim.ts';
 
 /**
- * Xe luôn tự chạy tới. Một tay lái, một tay dùng chiêu; hai kiểu đặt tay dùng được cùng lúc:
- * lái A D + chiêu J K L, hoặc lái mũi tên + chiêu C X Z.
+ * Xe luôn tự chạy tới. Tay trái di chuyển: A D, Shift, Cách. Tay phải dùng chiêu: J K L.
+ * Mũi tên vẫn lái được cho người quen tay.
  */
 const KEYS: Record<string, number> = {
   ShiftLeft: BRAKE, ShiftRight: BRAKE, KeyS: BRAKE, ArrowDown: BRAKE, Space: DRIFT,
   KeyJ: BOOST, KeyK: ITEM, KeyL: HOOK,
-  KeyC: BOOST, KeyX: ITEM, KeyZ: HOOK,
 };
 const IDLE = ['KeyW', 'ArrowUp'];
 const LEFT = ['ArrowLeft', 'KeyA'];
@@ -16,8 +15,6 @@ const RIGHT = ['ArrowRight', 'KeyD'];
 /** Gộp bàn phím, tay cầm và phím ảo thành cùng một bộ nút. */
 export class Input {
   onPause: () => void = () => {};
-  /** Đang lái bằng mũi tên thì chỉ dẫn phím chiêu bên tay trái. */
-  arrows = false;
   private readonly down = new Set<string>();
   private touchBtn = 0;
   private touchSteer = 0;
@@ -29,7 +26,6 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       if (e.code === 'Escape' && !e.repeat) this.onPause();
-      if (LEFT.includes(e.code) || RIGHT.includes(e.code)) this.arrows = e.code.startsWith('Arrow');
       if (e.code in KEYS || LEFT.includes(e.code) || RIGHT.includes(e.code) || IDLE.includes(e.code)) {
         this.down.add(e.code);
         // Phím cách và mũi tên không được bấm nút hay cuộn trang khi đang đua.
