@@ -27,8 +27,10 @@
     <button id="who" aria-describedby="who-l"><strong></strong><small></small><em>Đổi</em></button>
   </div>
   <div class="field">
-    <span id="map-l">Bản đồ</span>
-    <button id="mapnow" class="mapcard" aria-describedby="map-l"></button>
+    <span id="rule-l">Chế độ và bản đồ</span>
+    <button id="rulenow" class="mapcard slim" aria-label="Đổi chế độ"></button>
+    <button id="mapnow" class="mapcard" aria-label="Đổi bản đồ"></button>
+    <div id="stages" class="stages" role="group" aria-label="Bốn bản đồ của giải"></div>
   </div>
   <div class="field">
     <span id="bot-l">Đua một mình với</span>
@@ -71,7 +73,11 @@
   <header><h2 id="lname"></h2><span id="llock" class="lock">Có mật khẩu</span></header>
   <div class="row call"><p>Mã phòng <output id="lcode"></output>, tự đóng sau <output id="lleft"></output> nếu chưa đua.</p><button id="invite">Chép link mời</button></div>
   <p id="lhint"></p>
-  <button id="lmap" class="mapcard" aria-label="Đổi bản đồ"></button>
+  <div class="duo">
+    <button id="lrule" class="mapcard" aria-label="Đổi chế độ"></button>
+    <button id="lmap" class="mapcard" aria-label="Đổi bản đồ"></button>
+    <div id="lstages" class="stages" role="group" aria-label="Bốn bản đồ của giải"></div>
+  </div>
   <div id="modes" class="row" role="group" aria-label="Kiểu chơi"></div>
   <div id="seats"></div>
   <div class="row small"><button id="fill">Thêm máy vào mọi chỗ trống</button><button id="clear">Bỏ hết máy</button></div>
@@ -88,7 +94,7 @@
   <canvas id="map" width="200" height="300"></canvas>
   <div id="speed"><b></b> km/h</div>
   <div id="msg" role="status"></div>
-  <div id="intro"><b></b><span></span></div>
+  <div id="intro"><em></em><b></b><span></span></div>
   <div id="count" role="status"></div>
   <div id="flash"></div>
   <div id="moves" class="keyset">
@@ -117,8 +123,14 @@
   </div>
 </section>
 
+<dialog id="rules" aria-labelledby="rules-l">
+  <header><h2 id="rules-l">Chọn chế độ</h2><button id="rulex">Đóng</button></header>
+  <div id="rulegrid"></div>
+  <p>Chế độ nào cũng chơi lẻ hoặc chia đội được, chọn kiểu đội trong phòng chờ.</p>
+</dialog>
 <dialog id="maps" class="wide" aria-labelledby="maps-l">
-  <header><h2 id="maps-l">Chọn bản đồ</h2><button id="mapx">Đóng</button></header>
+  <header><h2 id="maps-l"></h2><button id="mapx">Đóng</button></header>
+  <div id="sets" class="row small" role="group" aria-label="Chọn cả bốn chặng"></div>
   <div id="mapgrid"></div>
 </dialog>
 <dialog id="make" aria-labelledby="make-l">
@@ -159,7 +171,9 @@
 
 <section id="end" class="panel" hidden>
   <h2 id="etitle"></h2>
+  <div id="podium"></div>
   <div id="eteams"></div>
+  <p id="ehead"></p>
   <ol id="elist"></ol>
   <p id="ewait"></p>
   <div class="moods" role="group" aria-label="Biểu cảm"></div>

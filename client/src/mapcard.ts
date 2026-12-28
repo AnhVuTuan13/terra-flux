@@ -23,6 +23,19 @@ function picture(m: MapPick): string {
   return `<svg viewBox="0 0 92 72" aria-hidden="true"><defs><linearGradient id="g${uid}" x2="0" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="92" height="72" fill="url(#g${uid})"/><path d="M${d}Z" fill="none" stroke="#17324a" stroke-width="8" stroke-linejoin="round"/><path d="M${d}Z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>`;
 }
 
+/** Ô nhỏ có số chặng, dùng cho bốn bản đồ của giải. */
+export function stageCard(m: MapPick, n: number): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.innerHTML = picture(m);
+  const no = document.createElement('b');
+  no.textContent = String(n);
+  const name = document.createElement('small');
+  name.textContent = mapName(m);
+  b.append(no, name);
+  b.setAttribute('aria-label', `Chặng ${n}: ${mapName(m)}`);
+  return b;
+}
+
 /** Nút giới thiệu một bản đồ: tên, thử thách, lợi thế. */
 export function mapCard(m: MapPick): HTMLButtonElement {
   const b = document.createElement('button');

@@ -179,6 +179,8 @@ export interface Car {
   cut: number;
   /** Tick của lần bấm nhảy chuẩn gần nhất. */
   leap: number;
+  /** Tick bị loại ở chế độ Loại dần; 0 là chưa. */
+  out: number;
 }
 /** Vật trên đường: gờ chắn, vũng nhớt, bóng, ong. */
 export interface Thing {
@@ -203,12 +205,14 @@ export interface World {
   things: Thing[];
   /** Tick mà từng hộp quà hiện lại. */
   crates: number[];
+  /** Loại dần: cứ chừng này tick thì loại một xe; 0 là đua thường, đủ vòng thì về đích. */
+  every: number;
 }
 
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
 export const angle = (a: number): number => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI;
 
-export function createWorld(teams: number[], map: MapId = 'xuan'): World {
+export function createWorld(teams: number[], map: MapId = 'xuan', every = 0): World {
   const T = trackOf(map);
   const cars = teams.map((team, i): Car => {
     const s = T.wrap(-7 - i * 4.2);
@@ -219,15 +223,16 @@ export function createWorld(teams: number[], map: MapId = 'xuan'): World {
       flux: 30, steer: 0, btn: 0, prev: 0, st: 0, drift: 0, driftT: 0, mini: 0,
       hook: 0, hookId: 0, hookL: 0, hookT: 0, hookCd: 0,
       item: 0, itemAt: 0, used: 0, usedAt: -99, spin: 0, safe: 0, shield: 0, slow: 0,
-      bumpAt: -99, bump: 0, dead: 0, ground: 1, done: 0, slip: 0, boosting: 0, team, cut: 0, leap: -99,
+      bumpAt: -99, bump: 0, dead: 0, ground: 1, done: 0, slip: 0, boosting: 0, team, cut: 0, leap: -99, out: 0,
     };
   });
-  return { map, tick: 0, go: COUNTDOWN, next: 1, cars, things: [], crates: T.crates.map(() => 0) };
+  return { map, tick: 0, go: COUNTDOWN, next: 1, cars, things: [], crates: T.crates.map(() => 0), every };
 }
 
-/** Người chơi bỏ cuộc: xe biến khỏi đường, giữ quãng đường đã đi để xếp hạng. */
-export function retire(c: Car): void {
+/** Bỏ cuộc hoặc bị loại: xe biến khỏi đường, giữ quãng đường đã đi để xếp hạng. out: tick bị loại, chỉ dùng ở Loại dần. */
+export function retire(c: Car, out = 0): void {
   c.dead = 1e9;
+  c.out = out;
 }
 export const retired = (c: Car): boolean => c.dead > 1e6;
 
@@ -239,14 +244,32 @@ export const timeUp = (w: World): boolean => w.tick > deadline(w);
 /** Thứ hạng không đổi nữa: xe nào cũng về đích hoặc bỏ cuộc, hoặc đã hết giờ. */
 export const settled = (w: World): boolean => timeUp(w) || w.cars.every((c) => c.done || retired(c));
 
-/** Chỉ số xe theo thứ hạng: xe về đích theo giờ, rồi xe còn đua, rồi xe bỏ cuộc; hai nhóm sau theo quãng đường. */
+/** Chỉ số xe theo thứ hạng: xe về đích theo giờ, rồi xe còn đua, rồi xe bỏ cuộc; hai nhóm sau theo quãng đường. Loại dần thì bị loại càng muộn càng đứng trên. */
 export function order(w: World): number[] {
   return w.cars.map((_, i) => i).sort((a, b) => {
     const p = w.cars[a]!;
     const q = w.cars[b]!;
     if (p.done || q.done) return (p.done || Infinity) - (q.done || Infinity) || a - b;
-    return Number(retired(p)) - Number(retired(q)) || q.prog - p.prog || a - b;
+    return Number(retired(p)) - Number(retired(q)) || q.out - p.out || q.prog - p.prog || a - b;
   });
+}
+
+/** Loại dần: 20 giây một xe. */
+export const CULL = 20 * TICK_RATE;
+/** Số tick tới lần loại kế tiếp. */
+export const nextCull = (w: World): number => w.every - (Math.max(0, w.tick - w.go) % w.every);
+/** Loại dần, gọi sau mỗi step và chỉ ở máy chủ: máy người chơi chạy trước vài tick nên tự loại thì có lúc nhầm xe. */
+export function cull(w: World): void {
+  if (!w.every || w.tick <= w.go) return;
+  const alive = order(w).filter((i) => !retired(w.cars[i]!) && !w.cars[i]!.done);
+  const last = (): boolean => new Set(alive.map((i) => w.cars[i]!.team)).size < 2;
+  if (!last() && (w.tick - w.go) % w.every === 0) {
+    const c = w.cars[alive.pop()!]!;
+    retire(c, w.tick);
+    c.item = c.hook = c.shield = 0;
+  }
+  // Còn đúng một đội thì các xe của đội đó thắng, giữ nguyên thứ tự đang chạy.
+  if (last()) alive.forEach((i, r) => (w.cars[i]!.done = w.tick + r));
 }
 
 export const speedOf = (c: Car): number => c.vx * Math.sin(c.yaw) + c.vz * Math.cos(c.yaw);
@@ -597,7 +620,7 @@ function drive(w: World, T: Track, air: Air, slot: number, rank: number): void {
   place(T, c);
   fence(w, T, c);
   floor(w, T, air, c);
-  if (!c.done && c.prog >= LAPS * T.length && !timeUp(w)) c.done = w.tick;
+  if (!w.every && !c.done && c.prog >= LAPS * T.length && !timeUp(w)) c.done = w.tick;
 }
 
 /** Trên đường mây: đang bay thì gió dẫn xe về giữa cung đường; chạm mây thì tự lái, gió chỉ đỡ một phần. */

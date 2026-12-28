@@ -1,5 +1,5 @@
-import { unpack, type ClientMsg, type Packed, type RoomInfo, type ServerMsg } from '../../shared/net.ts';
-import { angle, step, type World } from '../../shared/sim.ts';
+import { STAGES, unpack, type ClientMsg, type Packed, type RoomInfo, type ServerMsg } from '../../shared/net.ts';
+import { angle, retired, step, type World } from '../../shared/sim.ts';
 
 export interface Pose {
   x: number;
@@ -143,6 +143,9 @@ export class Link {
     if (m.t === 'room') {
       // Ngay sau khi deploy có thể còn gặp máy chủ bản cũ, chưa gửi mục này.
       m.room.watch ??= [];
+      m.room.rule ??= 'race';
+      m.room.maps ??= Array.from({ length: STAGES }, () => 'any' as const);
+      m.room.cup ??= null;
       if (!m.room.racing || this.room?.race !== m.room.race) {
         this.world = null;
         this.pending = [];
@@ -196,8 +199,8 @@ export class Link {
     const i = { q: ++this.seq, b, s };
     if (this.seq % 60 === 0) this.say({ t: 'ping', c: performance.now() });
     const c = w.cars[me];
-    // Ngồi xem thì không có xe để lái, chỉ chạy tiếp hình cho mượt.
-    if (c) {
+    // Ngồi xem hoặc đã bị loại thì không có xe để lái, chỉ chạy tiếp hình cho mượt.
+    if (c && !retired(c)) {
       this.pending.push(i);
       this.say({ t: 'i', ...i });
       c.btn = b;

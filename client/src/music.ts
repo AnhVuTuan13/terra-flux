@@ -1,5 +1,5 @@
 import type { MapId } from '../../shared/maps.ts';
-import { teamScores, type Mode } from '../../shared/net.ts';
+import { cupTable, STAGES, teamScores, type Cup, type Mode } from '../../shared/net.ts';
 import { order, settled, type World } from '../../shared/sim.ts';
 
 /** Tệp nhạc nằm ở client/public/music/<id>.mp3. Thiếu tệp nào thì đoạn đó im lặng, game vẫn chạy. */
@@ -27,21 +27,27 @@ const MAP_SONG: Record<MapId, SongId> = {
 /** Chạy một mình không có máy là đua với đồng hồ nên dùng nhạc arcade. */
 export const raceSong = (map: MapId, cars: number): SongId => (cars < 2 ? 'arcade' : MAP_SONG[map]);
 
-/** wait: đua đội, còn người chưa về nên chưa biết đội nào thắng. */
+/** wait: chưa đủ xe về nên chưa biết ai thắng (đua đội, chặng cuối của giải). */
 export type Outcome = 'win' | 'good' | 'mid' | 'lose' | 'alone' | 'wait';
 export const END_SONG: Record<Outcome, SongId> = { win: 'winner', good: 'level', alone: 'level', wait: 'level', mid: 'comedy', lose: 'vodevil' };
 export const isSad = (o: Outcome): boolean => o === 'mid' || o === 'lose';
 
-/** Kết quả của một xe đã về đích. */
-export function outcome(w: World, mode: Mode, i: number): Outcome {
+/** Bảng điểm giải tính cả chặng đang đua. */
+export const cupNow = (w: World, mode: Mode, cup: Cup): ReturnType<typeof cupTable> => cupTable([...cup.ranks, order(w)], w.cars.map((c, i) => (mode === 'solo' ? i : c.team)));
+
+/** Kết quả của một xe đã về đích hoặc bị loại; ở chặng cuối của giải là kết quả cả giải. */
+export function outcome(w: World, mode: Mode, i: number, cup: Cup | null = null): Outcome {
   const n = w.cars.length;
   if (n < 2) return 'alone';
   const o = order(w);
+  const final = cup?.stage === STAGES - 1;
+  if ((final || mode !== 'solo') && !settled(w)) return 'wait';
   if (mode !== 'solo') {
-    if (!settled(w)) return 'wait';
+    if (final) return cupNow(w, mode, cup)[0]!.id === w.cars[i]!.team ? 'win' : 'lose';
+    if (w.every) return w.cars[o[0]!]!.team === w.cars[i]!.team ? 'win' : 'lose';
     return teamScores(o, w.cars.map((c) => c.team))[0]!.team === w.cars[i]!.team ? 'win' : 'lose';
   }
-  const place = o.indexOf(i) + 1;
+  const place = (final ? cupNow(w, mode, cup).findIndex((s) => s.id === i) : o.indexOf(i)) + 1;
   return place === 1 ? 'win' : place === n ? 'lose' : place <= 3 ? 'good' : 'mid';
 }
 

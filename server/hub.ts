@@ -129,14 +129,14 @@ export class Hub {
         let code: string;
         do code = Array.from({ length: 4 }, letter).join('');
         while (rooms.has(code));
-        to = new Room(code, { ...life, practice: m.practice, bots: m.practice ? m.bots : 0, name: m.room, pass: m.pass, map: m.map });
+        to = new Room(code, { ...life, practice: m.practice, bots: m.practice ? m.bots : 0, name: m.room, pass: m.pass, map: m.map, rule: m.rule, maps: m.maps });
         rooms.set(code, to);
       }
       room = to;
       me = { send, name: m.name, driver: m.driver, kart: m.kart, gear: m.gear, kit: m.kit, slot: 0, car: 0, queue: [], ack: 0, fat: 0, quiet: 0, key: to.code + hex(12), away: 0, mood: -Infinity };
       send({ t: 'key', key: me.key });
       // Đang đua thì ngồi xem; trận trước đã xong thì đưa cả phòng về sảnh.
-      if (to.over()) to.lobby();
+      if (to.finished()) to.lobby();
       to.add(me);
     };
     return { take, gone: () => leave(false) };

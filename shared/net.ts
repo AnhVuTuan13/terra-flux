@@ -10,6 +10,29 @@ export const MODES: Record<Mode, { label: string; size: number; cars: number }> 
   trio: { label: 'Đội 3', size: 3, cars: 6 },
   quad: { label: 'Đội 4', size: 4, cars: 8 },
 };
+/** Chế độ: luật thắng thua, ghép được với mọi kiểu chia đội. Hình của từng chế độ ở client/src/rulecard.ts. */
+export type Rule = 'race' | 'cup' | 'out';
+/** teams: cần ít nhất chừng này đội mới bắt đầu được. */
+export const RULES: Record<Rule, { label: string; note: string; brief: string; teams: number }> = {
+  race: { label: 'Đua thường', note: 'Ba vòng, ai về đích trước thì thắng.', brief: '', teams: 1 },
+  cup: { label: 'Giải đấu', note: 'Đua liền 4 bản đồ, cộng điểm từng chặng, cao điểm nhất thì vô địch.', brief: 'Cộng điểm cả bốn chặng', teams: 2 },
+  out: { label: 'Loại dần', note: 'Cứ 20 giây xe đứng cuối bị loại, trụ lại cuối cùng thì thắng.', brief: 'Cứ 20 giây loại xe đứng cuối', teams: 2 },
+};
+export const STAGES = 4;
+export interface Cup {
+  maps: MapId[];
+  /** Chặng đang đua, tính từ 0. */
+  stage: number;
+  /** Thứ tự về đích của các chặng đã xong; mỗi số là thứ tự xe trong World. */
+  ranks: number[][];
+  /** Tick của trận này mà chặng sau tự bắt đầu; 0 là chưa tới lúc nghỉ. */
+  next: number;
+}
+/** Bốn bản đồ của giải: không trùng nhau, trừ các ô để ngẫu nhiên. */
+export const fair = (maps: readonly MapPick[]): boolean => {
+  const set = maps.filter((m) => m !== 'any');
+  return maps.length === STAGES && new Set(set).size === set.length;
+};
 export const teamOf = (mode: Mode, slot: number): number => Math.floor(slot / MODES[mode].size);
 
 export const DRIVER_IDS = ['ech', 'cao', 'tete', 'noc', 'tho', 'rua', 'canhcut', 'gaumeo', 'gautruc'] as const;
@@ -50,6 +73,11 @@ export interface RoomInfo {
   /** Số giây còn lại trước khi phòng chờ tự đóng. */
   left: number;
   mode: Mode;
+  rule: Rule;
+  /** Bốn bản đồ chủ phòng chọn cho giải. */
+  maps: MapPick[];
+  /** Giải đang chạy; null là không phải giải. */
+  cup: Cup | null;
   /** Phòng chờ: mọi chỗ ngồi. Trong trận: chỉ các xe đang đua, cùng thứ tự với xe trong World. */
   seats: Seat[];
   /** Vị trí của người nhận tin trong seats; -1 là vào muộn, đang ngồi xem. */
@@ -69,6 +97,7 @@ export interface RoomRow {
   name: string;
   locked: boolean;
   mode: Mode;
+  rule: Rule;
   pick: MapPick;
   people: number;
   max: number;
@@ -89,11 +118,13 @@ export const MOODS = [
 ] as const;
 
 export type ClientMsg =
-  | (Look & { t: 'hello'; name: string; join?: string; pass?: string; room?: string; map?: MapPick; practice?: boolean; bots?: number })
+  | (Look & { t: 'hello'; name: string; join?: string; pass?: string; room?: string; map?: MapPick; practice?: boolean; bots?: number; rule?: Rule; maps?: MapPick[] })
   /** Vào lại đúng chỗ cũ sau khi rớt mạng, bằng khóa nhận được lúc vào phòng. */
   | { t: 'back'; key: string }
   | { t: 'map'; map: MapPick }
   | { t: 'mode'; mode: Mode }
+  | { t: 'rule'; rule: Rule }
+  | { t: 'maps'; maps: MapPick[] }
   | { t: 'seat'; slot: number }
   | { t: 'bot'; slot: number; on: boolean }
   | { t: 'start' }
@@ -119,7 +150,7 @@ export type ServerMsg =
 const CAR_KEYS = [
   'x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'yawV', 's', 'd', 'prog', 'flux', 'steer', 'btn', 'prev', 'st', 'drift', 'driftT', 'mini',
   'hook', 'hookId', 'hookL', 'hookT', 'hookCd',
-  'item', 'itemAt', 'used', 'usedAt', 'spin', 'safe', 'shield', 'slow', 'bumpAt', 'bump', 'dead', 'ground', 'done', 'slip', 'boosting', 'team', 'cut', 'leap',
+  'item', 'itemAt', 'used', 'usedAt', 'spin', 'safe', 'shield', 'slow', 'bumpAt', 'bump', 'dead', 'ground', 'done', 'slip', 'boosting', 'team', 'cut', 'leap', 'out',
 ] as const satisfies readonly (keyof Car)[];
 const THING_KEYS = ['id', 'kind', 's', 'd', 'v', 'aim', 'born', 'slot', 'team'] as const satisfies readonly (keyof Thing)[];
 
@@ -130,6 +161,7 @@ export interface Packed {
   c: number[][];
   b: number[][];
   q: number[];
+  e: number;
 }
 const round = (v: number): number => Math.round(v * 1000) / 1000;
 export const pack = (w: World): Packed => ({
@@ -139,6 +171,7 @@ export const pack = (w: World): Packed => ({
   c: w.cars.map((c) => CAR_KEYS.map((k) => round(c[k]))),
   b: w.things.map((b) => THING_KEYS.map((k) => round(b[k]))),
   q: w.crates,
+  e: w.every,
 });
 const read = <T>(keys: readonly (keyof T)[], v: number[]): T => Object.fromEntries(keys.map((k, i) => [k, v[i]])) as T;
 export const unpack = (p: Packed, map: MapId): World => ({
@@ -149,6 +182,7 @@ export const unpack = (p: Packed, map: MapId): World => ({
   cars: p.c.map((v) => read<Car>(CAR_KEYS, v)),
   things: p.b.map((v) => read<Thing>(THING_KEYS, v)),
   crates: p.q,
+  every: p.e ?? 0,
 });
 
 /** Điểm theo hạng; trận ít xe thì chỉ dùng các mức đầu. */
@@ -158,4 +192,26 @@ export function teamScores(ranking: number[], teams: number[]): { team: number; 
   const sum = new Map<number, number>();
   ranking.forEach((slot, r) => sum.set(teams[slot]!, (sum.get(teams[slot]!) ?? 0) + PLACE_POINTS[r]!));
   return [...sum].map(([team, points]) => ({ team, points })).sort((a, b) => b.points - a.points);
+}
+
+export interface Standing {
+  id: number;
+  points: number;
+}
+/** Bảng điểm của giải. ranks: thứ tự xe từng chặng; who: mỗi xe thuộc về ai (chính nó, hoặc đội). Hòa điểm thì xét số lần nhất, nhì, ba…, rồi tới chặng cuối. */
+export function cupTable(ranks: number[][], who: number[]): Standing[] {
+  const rows = new Map<number, { id: number; points: number; got: number[] }>();
+  for (const o of ranks) {
+    o.forEach((car, r) => {
+      const id = who[car]!;
+      const row = rows.get(id) ?? { id, points: 0, got: PLACE_POINTS.map(() => 0) };
+      row.points += PLACE_POINTS[r]!;
+      row.got[r]!++;
+      rows.set(id, row);
+    });
+  }
+  const last = (id: number): number => ranks.at(-1)!.findIndex((car) => who[car] === id);
+  return [...rows.values()]
+    .sort((a, b) => b.points - a.points || b.got.map((n, k) => n - a.got[k]!).find((d) => d) || last(a.id) - last(b.id))
+    .map(({ id, points }) => ({ id, points }));
 }

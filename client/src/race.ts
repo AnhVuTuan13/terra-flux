@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { MOODS } from '../../shared/net.ts';
-import type { Mode, RoomInfo } from '../../shared/net.ts';
+import type { Cup, Mode, RoomInfo } from '../../shared/net.ts';
 import { angle, BALL, BEE, BOLT, hookTarget, LIFE, QUAKE, retired, SHIELD, speedOf, timeUp, TRAP, TUNE, TURBO, WALL, WALL_HALF, type Thing, type World } from '../../shared/sim.ts';
 import type { Track } from '../../shared/track.ts';
 import type { Sound } from './audio.ts';
@@ -181,6 +181,7 @@ export class RaceView {
   private fresh = true;
   private key = '';
   private mode: Mode = 'solo';
+  private cup: Cup | null = null;
   /** 0: camera sau xe; 1: đã vòng ra trước mặt để xem ăn mừng. */
   private front = 0;
   private readonly papers: Confetti;
@@ -231,6 +232,7 @@ export class RaceView {
     const key = JSON.stringify([room.mode, room.you, room.seats.map((s) => [s.name, s.driver, s.kart, s.gear, s.kit])]);
     this.fresh = true;
     this.mode = room.mode;
+    this.cup = room.cup;
     this.front = 0;
     this.went = world.tick >= world.go;
     this.fx.clear();
@@ -333,6 +335,8 @@ export class RaceView {
       if (r.label) r.label.visible = near > 7;
       if (c.dead && !r.dead) {
         this.fx.burst(a.set(p.x, p.y, p.z), 0x8fe0ff, 16, 9, 0.5);
+        // Bị loại: nổ bụp một đám khói vàng đỏ.
+        if (c.out) for (const q of [0xffc414, 0xff5a36, 0xffffff]) this.fx.burst(a.set(p.x, p.y + 1, p.z), q, 14, 12, 0.6);
         if (near < 40) this.sound.splash();
       }
       r.dead = c.dead;
@@ -370,7 +374,7 @@ export class RaceView {
       root.scale.setScalar(r.size);
       this.items(w, r, i, me, p, near);
       const push = c.boosting > 0 || c.mini > 0;
-      const end = c.done || (late && !retired(c)) ? outcome(w, this.mode, i) : null;
+      const end = c.done || (late && !retired(c)) ? outcome(w, this.mode, i, this.cup) : null;
       r.moodAge += dt;
       const mood = r.moodAge < MOOD_S ? r.mood : -1;
       r.face.visible = mood >= 0;

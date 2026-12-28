@@ -1,6 +1,6 @@
 # TERRA-FLUX
 
-Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Chín con vật ngộ nghĩnh lái năm kiểu xe đồ chơi. Có mười ba bản đồ, mỗi trận ba vòng.
+Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Chín con vật ngộ nghĩnh lái năm kiểu xe đồ chơi. Có mười ba bản đồ và ba chế độ: Đua thường ba vòng, Giải đấu bốn chặng, Loại dần.
 
 ## Chạy
 
@@ -62,6 +62,16 @@ Máy không có card rời thì chọn **Đồ họa: thấp** ở trang đầu 
 | Sấm | làm chậm mọi đối thủ phía trước 2,5 giây | khiên |
 
 Dẫn đầu dễ ra đồ thủ, bị bỏ xa dễ ra đồ đuổi. Trúng đòn thì quay gần 1 giây rồi được miễn đòn 2 giây. Đồ không hại đồng đội. Tỉ lệ nằm ở `ODDS`, các số khác ở `TUNE` trong `shared/sim.ts`.
+
+## Chế độ chơi
+
+| Chế độ | Luật |
+|---|---|
+| Đua thường | 3 vòng, ai về đích trước thì thắng |
+| Giải đấu | 4 chặng trên 4 bản đồ, cộng điểm; nghỉ 20 giây giữa hai chặng |
+| Loại dần | cứ 20 giây xe đứng cuối bị loại, trụ lại cuối cùng thì thắng |
+
+Chọn ở trang đầu hoặc trong phòng (chủ phòng). Chế độ nào cũng chơi lẻ hoặc chia đội được; Giải đấu và Loại dần cần ít nhất hai đội. Luật đầy đủ và cách thêm chế độ mới ở [CHE-DO-CHOI.md](CHE-DO-CHOI.md).
 
 ## Màn xuất phát
 
