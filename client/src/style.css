@@ -60,7 +60,8 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 .stages button:hover:enabled { background: #eef6fa; }
 .stages button:disabled { opacity: 1; box-shadow: none; }
 .stages svg { width: 100%; height: auto; border-radius: 8px; display: block; }
-.duo .stages svg { max-height: 76px; }
+/* Giới hạn bằng chiều rộng (cao 76px theo tỉ lệ 92:72); chặn chiều cao thì khung rộng hơn hình, góc hình hết tròn. */
+.duo .stages svg { max-width: 97px; }
 .stages b { position: absolute; left: 9px; top: 9px; min-width: 22px; border-radius: 7px; background: var(--ink); color: #fff; font-size: 13px; line-height: 20px; text-align: center; }
 .stages small { font-size: 12px; line-height: 1.2; font-weight: 700; text-align: center; }
 #rules { width: min(460px, calc(100vw - 24px)); }
