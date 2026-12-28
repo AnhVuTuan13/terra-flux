@@ -195,7 +195,8 @@ export class Link {
   tick(b: number, s: number): void {
     const w = this.world;
     const me = this.room?.you;
-    if (!w || me === undefined || this.lostAt) return;
+    // Tick 0 là máy chủ đang đợi mọi người dựng cảnh.
+    if (!w?.tick || me === undefined || this.lostAt) return;
     const i = { q: ++this.seq, b, s };
     if (this.seq % 60 === 0) this.say({ t: 'ping', c: performance.now() });
     const c = w.cars[me];

@@ -1,4 +1,5 @@
-import type { MapId, MapPick } from './maps.ts';
+import type { MapId, MapPick, RaceMap } from './maps.ts';
+import type { Haul } from './haul.ts';
 import type { Car, Thing, World } from './sim.ts';
 
 export const MAX_CARS = 8;
@@ -11,16 +12,22 @@ export const MODES: Record<Mode, { label: string; size: number; cars: number }> 
   quad: { label: 'Đội 4', size: 4, cars: 8 },
 };
 /** Chế độ: luật thắng thua, ghép được với mọi kiểu chia đội. Hình của từng chế độ ở client/src/rulecard.ts. */
-export type Rule = 'race' | 'cup' | 'out';
+export type Rule = 'race' | 'cup' | 'out' | 'cargo';
 /** teams: cần ít nhất chừng này đội mới bắt đầu được. */
 export const RULES: Record<Rule, { label: string; note: string; brief: string; teams: number }> = {
   race: { label: 'Đua thường', note: 'Ba vòng, ai về đích trước thì thắng.', brief: '', teams: 1 },
   cup: { label: 'Giải đấu', note: 'Đua liền 4 bản đồ, cộng điểm từng chặng, cao điểm nhất thì vô địch.', brief: 'Cộng điểm cả bốn chặng', teams: 2 },
   out: { label: 'Loại dần', note: 'Cứ 20 giây xe đứng cuối bị loại, trụ lại cuối cùng thì thắng.', brief: 'Cứ 20 giây loại xe đứng cuối', teams: 2 },
+  cargo: { label: 'Cargo Clash', note: 'Hai đội móc hàng ở giữa sân chở về kho mình, 3 phút ai nhiều điểm hơn thì thắng.', brief: 'Móc hàng ở giữa sân, chở về kho đội mình', teams: 2 },
 };
+/** Số xe tối đa: Cargo Clash luôn đúng hai đội. */
+export const carsOf = (rule: Rule, mode: Mode): number => (rule === 'cargo' ? MODES[mode].size * 2 : MODES[mode].cars);
+/** Kiểu đội dùng được: giữ kiểu đang chọn, không được thì lấy kiểu nhỏ nhất đủ chỗ. */
+export const fitMode = (rule: Rule, mode: Mode, people: number): Mode =>
+  rule !== 'cargo' || (mode !== 'solo' && people <= carsOf(rule, mode)) ? mode : (['duo', 'trio', 'quad'] as const).find((m) => people <= carsOf(rule, m)) ?? 'quad';
 export const STAGES = 4;
 export interface Cup {
-  maps: MapId[];
+  maps: RaceMap[];
   /** Chặng đang đua, tính từ 0. */
   stage: number;
   /** Thứ tự về đích của các chặng đã xong; mỗi số là thứ tự xe trong World. */
@@ -118,7 +125,7 @@ export const MOODS = [
 ] as const;
 
 export type ClientMsg =
-  | (Look & { t: 'hello'; name: string; join?: string; pass?: string; room?: string; map?: MapPick; practice?: boolean; bots?: number; rule?: Rule; maps?: MapPick[] })
+  | (Look & { t: 'hello'; name: string; join?: string; pass?: string; room?: string; map?: MapPick; practice?: boolean; bots?: number; rule?: Rule; maps?: MapPick[]; loads?: boolean })
   /** Vào lại đúng chỗ cũ sau khi rớt mạng, bằng khóa nhận được lúc vào phòng. */
   | { t: 'back'; key: string }
   | { t: 'map'; map: MapPick }
@@ -128,6 +135,8 @@ export type ClientMsg =
   | { t: 'seat'; slot: number }
   | { t: 'bot'; slot: number; on: boolean }
   | { t: 'start' }
+  /** Đã dựng xong cảnh của trận thứ n. */
+  | { t: 'ready'; n: number }
   | { t: 'lobby' }
   /** n: thứ tự trong MOODS. */
   | { t: 'mood'; n: number }
@@ -162,7 +171,11 @@ export interface Packed {
   b: number[][];
   q: number[];
   e: number;
+  /** Cargo Clash: kiện hàng, từng xe, điểm hai đội, tick kết thúc. */
+  h?: { b: number[][]; m: number[][]; s: number[]; o: number } | null;
 }
+const BOX_KEYS = ['kind', 'state', 'x', 'z', 'by', 'at', 'spot'] as const satisfies readonly (keyof Haul['boxes'][number])[];
+const MAN_KEYS = ['rest', 'sent', 'points', 'knocks'] as const satisfies readonly (keyof Haul['men'][number])[];
 const round = (v: number): number => Math.round(v * 1000) / 1000;
 export const pack = (w: World): Packed => ({
   k: w.tick,
@@ -172,6 +185,7 @@ export const pack = (w: World): Packed => ({
   b: w.things.map((b) => THING_KEYS.map((k) => round(b[k]))),
   q: w.crates,
   e: w.every,
+  h: w.haul && { b: w.haul.boxes.map((b) => BOX_KEYS.map((k) => round(b[k]))), m: w.haul.men.map((m) => MAN_KEYS.map((k) => m[k])), s: w.haul.score, o: w.haul.over },
 });
 const read = <T>(keys: readonly (keyof T)[], v: number[]): T => Object.fromEntries(keys.map((k, i) => [k, v[i]])) as T;
 export const unpack = (p: Packed, map: MapId): World => ({
@@ -183,6 +197,7 @@ export const unpack = (p: Packed, map: MapId): World => ({
   things: p.b.map((v) => read<Thing>(THING_KEYS, v)),
   crates: p.q,
   every: p.e ?? 0,
+  haul: p.h ? { boxes: p.h.b.map((v) => read<Haul['boxes'][number]>(BOX_KEYS, v)), men: p.h.m.map((v) => read<Haul['men'][number]>(MAN_KEYS, v)), score: p.h.s, over: p.h.o, hits: [] } : null,
 });
 
 /** Điểm theo hạng; trận ít xe thì chỉ dùng các mức đầu. */

@@ -4,6 +4,7 @@ import { weatherAt } from '../../shared/hazards.ts';
 import { TUNE } from '../../shared/sim.ts';
 import type { MapId } from '../../shared/maps.ts';
 import { Cut, HALF_WIDTH, trackOf, type Track } from '../../shared/track.ts';
+import { arena, outside } from './arena.ts';
 import { merge, tint } from './bake.ts';
 import { board } from './lights.ts';
 import { blob, cone, cyl, flowerGate, glow, M, orb, plant, toy, turn, type Prop } from './props.ts';
@@ -330,7 +331,7 @@ function plants(land: Land): THREE.Object3D[] {
   for (let i = 0; i < look.dense; i++) {
     const x = land.x0 - 90 + rnd() * (land.x1 - land.x0 + 180);
     const z = land.z0 - 90 + rnd() * (land.z1 - land.z0 + 180);
-    const g = land.at(x, z);
+    const g = T.field ? { y: 0, d: outside(x, z) ? 20 : 0, dig: 0 } : land.at(x, z);
     if (g.d < 14.5 || g.dig > 0.02 || g.d > 105 || (look.land === 'sea' && g.y < SEA + 0.6)) continue;
     if (T.anchors.some((a) => Math.hypot(a.x - x, a.z - z) < 7)) continue;
     // Chừa chỗ cho quái thú đứng cạnh đường.
@@ -719,9 +720,9 @@ export class Scenery {
     this.T = T;
     this.scene = scene;
     this.dark = new THREE.Color(look.moods[0]!.top).getHSL({ h: 0, s: 0, l: 0 }).l < 0.3;
-    this.root.add(road(T, look), rails(T, look), boards(T), ...plants(land), ...landmarks(land), gantry(T));
+    this.root.add(...(T.field ? [...arena(look), ...plants(land)] : [road(T, look), rails(T, look), boards(T), ...plants(land), ...landmarks(land), gantry(T)]));
     this.core = this.root.getObjectByName('core');
-    if (look.land !== 'sky') this.root.add(terrain(land));
+    if (look.land !== 'sky' && !T.field) this.root.add(terrain(land));
     if (look.land === 'hill') for (const g of T.gaps) this.root.add(...canyon(land, g));
 
     const puff = merge([[0, 0, 0, 5], [4.6, -0.6, 0.5, 3.7], [-4.8, -0.5, -0.4, 3.9], [2, 1.9, -1, 3.4], [-2.2, 1.6, 0.8, 3], [8, -1.4, 0, 2.3], [-8.2, -1.3, 0, 2.5]].map(([x, y, z, r]) => tint(blob, look.cloud, M(x!, y!, z!, r!, r! * 0.72, r!))));

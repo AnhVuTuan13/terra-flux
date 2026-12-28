@@ -1,4 +1,5 @@
 import { angle, BALL, BEE, BOLT, BOOST, DRIFT, foeAhead, GAS, HOOK, hookTarget, ITEM, QUAKE, SHIELD, speedOf, TRAP, TUNE, TURBO, WALL, type World } from './sim.ts';
+import { haulThink } from './haulbot.ts';
 import { spotAt, weatherAt } from './hazards.ts';
 import { HALF_WIDTH, trackOf } from './track.ts';
 
@@ -37,6 +38,7 @@ function useful(w: World, slot: number, bend: boolean): boolean {
 
 /** Xe máy lái. skill 0..1; ease: đang bỏ xa người chơi thì thả ga cho dễ đuổi. */
 export function think(w: World, slot: number, skill: number, ease = false): void {
+  if (w.haul) return haulThink(w, slot, skill);
   const T = trackOf(w.map);
   const c = w.cars[slot]!;
   if (c.dead || c.done) return;

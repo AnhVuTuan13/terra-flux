@@ -1,3 +1,4 @@
+import { HAUL } from './haul.ts';
 import { line, MAPS, type Hazard, type MapDef, type MapId, type Seg, type Zone } from './maps.ts';
 
 /** Đường đua: đoạn thẳng và cung tròn nối nhau thành vòng kín. Đơn vị mét; right là bên phải theo chiều chạy. */
@@ -182,6 +183,8 @@ export class Track {
   readonly id: MapId;
   readonly def: MapDef;
   readonly segs: Seg[];
+  /** Sân mở: không có đường, s là tọa độ dọc sân, d là tọa độ ngang. */
+  readonly field: boolean = false;
   readonly length: number;
   readonly gaps: Gap[] = [];
   readonly anchors: Anchor[] = [];
@@ -202,7 +205,7 @@ export class Track {
     const def = MAPS[id];
     this.id = id;
     this.def = def;
-    this.segs = close(def.plan);
+    this.segs = def.plan.includes(null) ? close(def.plan) : (def.plan as Seg[]);
     this.length = this.segs.reduce((n, s) => n + s.len, 0);
     const L = this.length;
     const n = Math.round(L / 2);
@@ -405,9 +408,32 @@ export class Track {
   }
 }
 
+/** Sân mở, khoác áo đường đua để dùng chung phần lái và phần vẽ. */
+class Field extends Track {
+  override readonly field = true;
+  override wrap(s: number): number {
+    return s;
+  }
+  override along(a: number, b: number): number {
+    return a - b;
+  }
+  override half(): number {
+    return HAUL.halfZ;
+  }
+  override roadY(): number {
+    return 0;
+  }
+  override pointAt(s: number, d = 0): Point {
+    return { x: s - HAUL.halfX, y: 0, z: d, yaw: Math.PI / 2, k: 0 };
+  }
+  override locate(x: number, z: number): { s: number; d: number } {
+    return { s: x + HAUL.halfX, d: z };
+  }
+}
+
 const made = new Map<MapId, Track>();
 export function trackOf(id: MapId): Track {
   let t = made.get(id);
-  if (!t) made.set(id, (t = new Track(id)));
+  if (!t) made.set(id, (t = id === 'san' ? new Field(id) : new Track(id)));
   return t;
 }

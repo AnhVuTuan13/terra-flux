@@ -3,11 +3,14 @@
  * Vị trí u là tỉ lệ vòng 0..1, d là mét lệch phải tim đường (đường rộng từ -8 đến 8).
  */
 export const MAP_IDS = ['xuan', 'ha', 'thu', 'dong', 'nui', 'bien', 'troi', 'rung', 'cat', 'tet', 'ma', 'pho', 'dao'] as const;
-export type MapId = (typeof MAP_IDS)[number];
+/** Bản đồ đua, chọn được trong bảng. */
+export type RaceMap = (typeof MAP_IDS)[number];
+/** san: sân mở của Cargo Clash, không phải đường đua nên không nằm trong MAP_IDS. */
+export type MapId = RaceMap | 'san';
 /** any: mỗi trận một bản đồ ngẫu nhiên. */
-export type MapPick = MapId | 'any';
+export type MapPick = RaceMap | 'any';
 /** Ba nhóm trong bảng chọn bản đồ. */
-export const MAP_GROUPS: { name: string; note: string; maps: MapId[] }[] = [
+export const MAP_GROUPS: { name: string; note: string; maps: RaceMap[] }[] = [
   { name: 'Bốn mùa', note: 'Thời tiết đổi liên tục', maps: ['xuan', 'ha', 'thu', 'dong'] },
   { name: 'Địa hình', note: 'Thử tay lái', maps: ['nui', 'bien', 'troi', 'rung', 'cat'] },
   { name: 'Lễ hội và tương lai', note: 'Nhiều bất ngờ', maps: ['tet', 'ma', 'pho', 'dao'] },
@@ -141,6 +144,17 @@ export interface MapDef {
 const calm: Phase[] = [{ name: '', sec: 60, note: '' }];
 
 export const MAPS: Record<MapId, MapDef> = {
+  san: {
+    name: 'Sân kho hàng',
+    threat: 'Hàng ở giữa sân, đối phương lao vào là rơi',
+    boon: 'Sân rộng, chạy hướng nào cũng được',
+    plan: [line(220)],
+    hills: [[0, 0], [1, 0]],
+    crates: [],
+    hazards: [],
+    zones: [],
+    phases: calm,
+  },
   xuan: {
     name: 'Mùa xuân',
     threat: 'Đàn vịt qua đường, cầu gỗ nhỏ, cánh hoa bay che mắt, một cái vực',

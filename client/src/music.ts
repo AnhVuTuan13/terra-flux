@@ -1,15 +1,17 @@
+import { haulWinner } from '../../shared/haul.ts';
 import type { MapId } from '../../shared/maps.ts';
 import { cupTable, STAGES, teamScores, type Cup, type Mode } from '../../shared/net.ts';
 import { order, settled, type World } from '../../shared/sim.ts';
 
 /** Tệp nhạc nằm ở client/public/music/<id>.mp3. Thiếu tệp nào thì đoạn đó im lặng, game vẫn chạy. */
-export const SONGS = ['race', 'playful', 'snazzy', 'otoon', 'arcade', 'winner', 'level', 'vodevil', 'comedy'] as const;
+export const SONGS = ['race', 'playful', 'snazzy', 'otoon', 'arcade', 'winner', 'level', 'vodevil', 'comedy', 'cargo'] as const;
 export type SongId = (typeof SONGS)[number];
 
-/** Bù độ to để các bài nghe ngang nhau: đo từng tệp theo BS.1770 rồi đưa hết về -15 LUFS. */
-const GAIN: Record<SongId, number> = { race: 0.37, playful: 0.65, snazzy: 0.75, otoon: 0.98, arcade: 0.84, winner: 0.69, level: 0.98, vodevil: 0.65, comedy: 0.84 };
+/** cargo: số tạm, đo lại khi có tệp. Bù độ to để các bài nghe ngang nhau: đo từng tệp theo BS.1770 rồi đưa hết về -15 LUFS. */
+const GAIN: Record<SongId, number> = { race: 0.37, playful: 0.65, snazzy: 0.75, otoon: 0.98, arcade: 0.84, winner: 0.69, level: 0.98, vodevil: 0.65, comedy: 0.84, cargo: 0.7 };
 
 const MAP_SONG: Record<MapId, SongId> = {
+  san: 'cargo',
   xuan: 'playful',
   ha: 'race',
   thu: 'race',
@@ -28,8 +30,8 @@ const MAP_SONG: Record<MapId, SongId> = {
 export const raceSong = (map: MapId, cars: number): SongId => (cars < 2 ? 'arcade' : MAP_SONG[map]);
 
 /** wait: chưa đủ xe về nên chưa biết ai thắng (đua đội, chặng cuối của giải). */
-export type Outcome = 'win' | 'good' | 'mid' | 'lose' | 'alone' | 'wait';
-export const END_SONG: Record<Outcome, SongId> = { win: 'winner', good: 'level', alone: 'level', wait: 'level', mid: 'comedy', lose: 'vodevil' };
+export type Outcome = 'win' | 'good' | 'mid' | 'lose' | 'alone' | 'wait' | 'draw';
+export const END_SONG: Record<Outcome, SongId> = { win: 'winner', draw: 'level', good: 'level', alone: 'level', wait: 'level', mid: 'comedy', lose: 'vodevil' };
 export const isSad = (o: Outcome): boolean => o === 'mid' || o === 'lose';
 
 /** Bảng điểm giải tính cả chặng đang đua. */
@@ -39,6 +41,10 @@ export const cupNow = (w: World, mode: Mode, cup: Cup): ReturnType<typeof cupTab
 export function outcome(w: World, mode: Mode, i: number, cup: Cup | null = null): Outcome {
   const n = w.cars.length;
   if (n < 2) return 'alone';
+  if (w.haul) {
+    const top = haulWinner(w);
+    return !w.haul.over ? 'wait' : top < 0 ? 'draw' : top === w.cars[i]!.team ? 'win' : 'lose';
+  }
   const o = order(w);
   const final = cup?.stage === STAGES - 1;
   if ((final || mode !== 'solo') && !settled(w)) return 'wait';
@@ -74,6 +80,8 @@ function silence(): string {
   return URL.createObjectURL(new Blob([d.buffer], { type: 'audio/wav' }));
 }
 
+const RUSH = 1.06;
+
 interface Deck {
   el: HTMLAudioElement;
   gain: GainNode;
@@ -93,6 +101,7 @@ export class Music {
   private ducker!: GainNode;
   private volume!: GainNode;
   private hot = false;
+  private fast = false;
   private readonly files = new Map<SongId, Promise<string | null>>();
 
   constructor() {
@@ -165,6 +174,7 @@ export class Music {
       clearTimeout(d.stop);
       d.el.src = url;
       d.el.loop = true;
+      d.el.playbackRate = this.fast ? RUSH : 1;
       if (!document.hidden) d.el.play().catch(() => {});
       this.slide(d.gain.gain, GAIN[id], fade);
     });
@@ -197,6 +207,13 @@ export class Music {
     const t = this.x.currentTime;
     this.shelf.gain.setTargetAtTime(on ? 5 : 0, t, on ? 0.12 : 0.4);
     this.shelf.detune.setTargetAtTime(on ? -600 : 0, t, 0.3);
+  }
+
+  /** Cuối trận Cargo Clash: vẫn bài đó, nhanh hơn chút, giữ nguyên cao độ. */
+  rush(on: boolean): void {
+    if (on === this.fast) return;
+    this.fast = on;
+    if (on && this.decks.length) this.decks[this.live]!.el.playbackRate = RUSH;
   }
 
   cycle(): void {

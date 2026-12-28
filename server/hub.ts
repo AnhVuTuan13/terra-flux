@@ -133,7 +133,7 @@ export class Hub {
         rooms.set(code, to);
       }
       room = to;
-      me = { send, name: m.name, driver: m.driver, kart: m.kart, gear: m.gear, kit: m.kit, slot: 0, car: 0, queue: [], ack: 0, fat: 0, quiet: 0, key: to.code + hex(12), away: 0, mood: -Infinity };
+      me = { send, name: m.name, driver: m.driver, kart: m.kart, gear: m.gear, kit: m.kit, slot: 0, car: 0, queue: [], ack: 0, fat: 0, quiet: 0, key: to.code + hex(12), away: 0, mood: -Infinity, loads: m.loads };
       send({ t: 'key', key: me.key });
       // Đang đua thì ngồi xem; trận trước đã xong thì đưa cả phòng về sảnh.
       if (to.finished()) to.lobby();

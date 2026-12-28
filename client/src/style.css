@@ -156,6 +156,31 @@ summary { cursor: pointer; }
 .moods button { position: relative; flex: 1; padding: 0; font-size: 24px; line-height: 1; background: #fff; }
 .moods button b { position: absolute; left: 7px; top: 5px; font-size: 11px; opacity: .6; }
 #moods { right: 20px; top: 268px; gap: 6px; }
+/* Cargo Clash: điểm hai đội và đồng hồ. */
+#score { left: 50%; top: 10px; translate: -50% 0; display: flex; align-items: center; gap: 10px; font-weight: 900; text-shadow: none; font-variant-numeric: tabular-nums; }
+#score b { min-width: 76px; padding: 4px 14px; border-radius: 14px; border: 3px solid #fff; background: var(--t); font-size: 34px; line-height: 1.1; text-align: center; }
+#score time { min-width: 92px; padding: 4px 12px; border-radius: 12px; background: #17324acc; font-size: 26px; text-align: center; }
+#score time.hot { background: #d63a2b; }
+.hauling :is(#k-item, #pad-use) { display: none; }
+.hauling #skills { grid-template-columns: 92px; }
+.hauling #left { top: 74px; }
+.hauling #where { top: 24px; }
+.hauling #board { top: 56px; }
+.hauling #count { top: 150px; }
+.hauling.touching #speed { top: 64px; right: 110px; }
+/* Màn hình tải. Bánh xe quay bằng transform nên vẫn quay khi máy đang bận dựng cảnh. */
+#load { position: fixed; inset: 0; z-index: 9; display: grid; justify-items: center; align-content: center; gap: 14px; padding: 24px; text-align: center; color: #fff; background: linear-gradient(#2f9fe6, #17324a); }
+#load b { font-size: clamp(34px, 8vw, 64px); line-height: 1.05; font-weight: 900; font-style: italic; }
+#load .wheel { width: 84px; height: 84px; border-radius: 50%; border: 14px solid #17212e; background: conic-gradient(#ffc414 0 12%, #fff6dc 0 25%, #ffc414 0 37%, #fff6dc 0 50%, #ffc414 0 62%, #fff6dc 0 75%, #ffc414 0 87%, #fff6dc 0); animation: wheel .9s linear infinite; will-change: transform; }
+#load .track { width: min(380px, 78vw); height: 16px; border-radius: 9px; background: #17324a; border: 3px solid #fff; overflow: hidden; }
+#load .track i { display: block; height: 100%; background: var(--sun); transform-origin: left; transform: scaleX(.04); transition: transform .4s; }
+#load.first .track i { animation: first 6s cubic-bezier(.1, .7, .3, 1) forwards; }
+#load p { font-size: 18px; font-weight: 800; }
+#load small { min-height: 20px; font-size: 15px; font-weight: 500; opacity: .85; }
+#load.bad .wheel { animation: none; }
+@keyframes wheel { to { transform: rotate(1turn); } }
+@keyframes first { to { transform: scaleX(.4); } }
+#busy { position: fixed; left: 50%; bottom: 16px; translate: -50% 0; z-index: 2; padding: 8px 18px; border-radius: 18px; background: #17324ae0; color: #fff; pointer-events: none; }
 #moods button { flex: none; width: 44px; pointer-events: auto; touch-action: none; text-shadow: none; color: var(--ink); background: #ffffffcc; }
 @media (pointer: coarse) { .moods button b { display: none; } }
 [data-i] { position: relative; }
@@ -274,6 +299,10 @@ dialog::backdrop { background: #17324a66; }
   #board { display: none; }
   #map { right: 12px; top: 62px; width: 84px; height: 126px; }
   #moods { right: 12px; top: 200px; }
+  #score { gap: 6px; }
+  #score b { min-width: 46px; padding: 2px 8px; font-size: 22px; }
+  #score time { min-width: 60px; padding: 2px 8px; font-size: 18px; }
+  .hauling #left { top: 52px; }
   #count { font-size: 76px; top: 52px; }
   #count span { -webkit-text-stroke-width: 9px; }
   #intro { left: 20px; bottom: 24px; }
@@ -297,6 +326,7 @@ dialog::backdrop { background: #17324a66; }
   #end { left: 12px; right: 12px; top: auto; bottom: 12px; translate: none; width: auto; max-height: 56dvh; }
   #racks { overflow: visible; }
   .touching #flux { bottom: 222px; width: 70vw; }
+  .hauling #net { top: 44px; right: 104px; }
   #pad .btns { grid-template-columns: repeat(2, 68px); }
   #pad .steer { width: 46vw; }
   #pad .steer i { width: 60px; height: 60px; }

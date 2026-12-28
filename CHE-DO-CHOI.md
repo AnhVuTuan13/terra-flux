@@ -4,7 +4,7 @@ Bản đã duyệt lại từ tài liệu "Grand Prix & Elimination Race", đố
 
 Hai thứ độc lập, ghép tự do với nhau:
 
-- **Chế độ** (`Rule`): luật thắng thua. Đua thường, Giải đấu, Loại dần.
+- **Chế độ** (`Rule`): luật thắng thua. Đua thường, Giải đấu, Loại dần, Cargo Clash.
 - **Kiểu chia đội** (`Mode`): Đơn lẻ, Đội 2 (tối đa 4 đội), Đội 3, Đội 4.
 
 ## Những chỗ đã sửa so với bản đầu
@@ -46,6 +46,10 @@ Hai thứ độc lập, ghép tự do với nhau:
 - Người thật bị loại hết thì hiện kết quả luôn, không phải đợi các máy đua nốt.
 - Đồ và Flux giữ nguyên chỉ số.
 
+## Cargo Clash
+
+Hai đội móc hàng ở giữa một sân mở, chở về kho mình trong 3 phút. Luật riêng ở [CARGO-CLASH.md](CARGO-CLASH.md). Không chơi Đơn lẻ được; Đội 2 ở đây là 2v2; máy tự ngồi vào mọi chỗ trống.
+
 ## Giao diện khi có nhiều chế độ
 
 - Trang đầu và phòng chờ có một thẻ **Chế độ**; bấm vào mở bảng chọn, giống cách chọn bản đồ. Thêm chế độ là thêm một thẻ trong bảng, không thêm nút ở trang đầu.
@@ -65,4 +69,5 @@ Hai thứ độc lập, ghép tự do với nhau:
 ## Để sau
 
 - Chọn 15/20/30 giây cho Loại dần: đợi chơi thử xem 20 giây có hợp không.
+- Vật phẩm cho Cargo Clash: đợi chơi thử bản không vật phẩm.
 - Giữ vương miện, Bắn bóng bay, Luật vui, Đua với bóng ma.

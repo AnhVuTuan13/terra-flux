@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { MOODS } from '../../shared/net.ts';
 import type { Cup, Mode, RoomInfo } from '../../shared/net.ts';
+import { boxNear, loadOf } from '../../shared/haul.ts';
 import { angle, BALL, BEE, BOLT, hookTarget, LIFE, QUAKE, retired, SHIELD, speedOf, timeUp, TRAP, TUNE, TURBO, WALL, WALL_HALF, type Thing, type World } from '../../shared/sim.ts';
 import type { Track } from '../../shared/track.ts';
 import type { Sound } from './audio.ts';
 import { merge, tint } from './bake.ts';
+import { CargoView } from './cargo.ts';
 import { DRIVERS } from './drivers.ts';
 import { Confetti, Fx } from './fx.ts';
 import { isSad, outcome } from './music.ts';
@@ -16,8 +18,8 @@ import type { Pose } from './link.ts';
 import { Nature } from './nature.ts';
 import { bend, Hold } from './twist.ts';
 import type { Scenery } from './scenery.ts';
+import { TEAM_COLORS } from './teams.ts';
 
-export const TEAM_COLORS = [0x3e8bff, 0xf0433a, 0xffc414, 0x35b85a];
 export const SOLO_COLORS = [0xffc414, 0x18b7a6, 0xf0433a, 0x3e8bff, 0xff7fb0, 0x8b5cf0, 0xff8a1f, 0x62c93a];
 export const colorOf = (room: RoomInfo, i: number): number => (room.mode === 'solo' ? SOLO_COLORS[room.seats[i]!.slot]! : TEAM_COLORS[room.seats[i]!.team]!);
 
@@ -156,6 +158,7 @@ export class RaceView {
   private scenery!: Scenery;
   private T!: Track;
   nature!: Nature;
+  readonly cargo: CargoView;
   /** Các hộp đồ, bỏ quà riêng của bản đồ. */
   private spots: { s: number; d: number; id: number }[] = [];
   private readonly sound: Sound;
@@ -178,6 +181,8 @@ export class RaceView {
   /** Mặt đường dưới từng xe; null là nằm ngang. */
   private lean: (number[] | null)[] = [];
   private fov = 62;
+  /** Camera lùi thêm chừng này mét khi đang chở hàng, để thùng hàng không che đường. */
+  private back = 0;
   private fresh = true;
   private key = '';
   private mode: Mode = 'solo';
@@ -193,6 +198,8 @@ export class RaceView {
     this.scene = scene;
     this.sound = sound;
     this.fx = new Fx(scene);
+    this.cargo = new CargoView(this.fx, sound);
+    scene.add(this.cargo.root);
     this.papers = new Confetti(scene);
     this.lights = new StartLights(scene);
     this.aim = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.1, 10, 36), new THREE.MeshBasicMaterial({ color: 0x4dfcd6, depthTest: false, transparent: true }));
@@ -236,6 +243,7 @@ export class RaceView {
     this.front = 0;
     this.went = world.tick >= world.go;
     this.fx.clear();
+    this.cargo.reset();
     for (const q of this.blocks.values()) this.scene.remove(q.hold);
     this.blocks.clear();
     if (key === this.key) {
@@ -294,7 +302,9 @@ export class RaceView {
       if (!on) r.rope.visible = r.tip.visible = false;
     }
     for (const q of this.blocks.values()) q.g.visible = on;
-    this.boxes.visible = this.lights.root.visible = on;
+    this.boxes.visible = on;
+    this.lights.root.visible = on && !this.T.field;
+    this.cargo.root.visible = on;
     if (!on) this.nature.rest();
     if (!on) this.papers.update(0, null);
     if (!on) for (const q of this.rings) q.mesh.visible = false;
@@ -426,6 +436,7 @@ export class RaceView {
     this.shake = Math.max(this.shake, this.nature.shake);
     this.things(w, me, poses, dt);
     this.crates(w);
+    this.cargo.update(w, poses, me, dt);
     this.pulse(dt);
     this.target(w, me, poses, dt);
     this.fx.update(dt);
@@ -661,6 +672,15 @@ export class RaceView {
   /** Vòng ngắm quanh thứ sắp móc được. */
   private target(w: World, me: number, poses: Pose[], dt: number): void {
     const c = w.cars[me]!;
+    // Kiện hàng sẽ móc được thì khoanh vòng to quanh nó.
+    const id = c.hook ? -1 : boxNear(w, me);
+    const box = id < 0 || w.tick < w.go ? undefined : w.haul?.boxes[id];
+    if (box) {
+      this.aim.visible = true;
+      this.aim.position.set(box.x, box.kind ? 1.3 : 1, box.z);
+      this.aim.scale.setScalar((box.kind ? 1.5 : 1.2) * (1 + Math.sin(w.tick * 0.2) * 0.08));
+      return;
+    }
     const t = c.hook || w.tick < w.go ? null : hookTarget(w, me);
     this.aim.visible = !!t;
     if (!t) return;
@@ -700,7 +720,9 @@ export class RaceView {
     const q = this.time;
     const fx = Math.sin(this.camYaw);
     const fz = Math.cos(this.camYaw);
-    camera.position.set(p.x - fx * 6.6 + Math.sin(q * 61) * j, this.camY + 3.5 + Math.sin(q * 73 + 1) * j, p.z - fz * 6.6 + Math.sin(q * 67 + 2) * j);
+    this.back += ((loadOf(w, me) ? 2 : 0) - this.back) * (1 - Math.exp(-dt * 4));
+    const away = 6.6 + this.back;
+    camera.position.set(p.x - fx * away + Math.sin(q * 61) * j, this.camY + 3.5 + this.back * 0.5 + Math.sin(q * 73 + 1) * j, p.z - fz * away + Math.sin(q * 67 + 2) * j);
     camera.lookAt(p.x + fx * 4, this.camY + 1.25, p.z + fz * 4);
     if (!this.front) return;
     // Về đích: vòng ra trước mặt nhân vật, chừa chỗ cho bảng kết quả (bên trái, màn dọc thì bên dưới).
@@ -721,6 +743,14 @@ export class RaceView {
   private intro(w: World, t: number, p: Pose, me: number, camera: THREE.PerspectiveCamera): { x: number; y: number; z: number } {
     if (t >= INTRO.end || calm.matches) return p;
     const T = this.T;
+    if (T.field && t < INTRO.mine) {
+      // Sân mở: bay từ trên cao xuống dải hàng ở giữa, rồi lướt về phía xe mình.
+      const e = ease(t / INTRO.mine);
+      const side = Math.sign(p.x) || -1;
+      camera.position.set(-side * (62 - 74 * e), 34 - 26 * e, 46 - 34 * e);
+      camera.lookAt(p.x * e * 0.9, 1.5, 0);
+      return { x: p.x * e * 0.9, y: 0, z: 0 };
+    }
     if (t < INTRO.grid) {
       const mark = T.shifts[0]?.s ?? T.gaps[0]?.from ?? T.hazards[0]?.s ?? T.length * 0.4;
       const s = mark - 88 + 56 * (t / INTRO.grid);

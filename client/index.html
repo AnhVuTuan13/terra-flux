@@ -17,6 +17,22 @@
 </head>
 <body data-screen="menu">
 <canvas id="c"></canvas>
+<div id="load" class="first" role="status">
+  <span class="wheel" aria-hidden="true"></span>
+  <b>TERRA-FLUX</b>
+  <div class="track"><i></i></div>
+  <p>Đang tải game</p>
+  <small></small>
+</div>
+<div id="busy" role="status" hidden>Đang dựng bản đồ</div>
+<script>
+// Tải hỏng hoặc trình duyệt không vẽ được 3D thì báo, đừng quay mãi.
+addEventListener('error', () => {
+  if (document.body.dataset.up) return;
+  document.getElementById('load').classList.add('bad');
+  document.querySelector('#load p').textContent = 'Không mở được game. Thử tải lại trang hoặc đổi trình duyệt.';
+}, true);
+</script>
 
 <main id="menu">
 <section id="home" class="panel">
@@ -88,6 +104,7 @@
   <div id="rank"><b></b><span></span></div>
   <div id="lap"></div>
   <div id="where"></div>
+  <div id="score" hidden><b></b><time></time><b></b></div>
   <div id="left" role="timer"></div>
   <div id="net"></div>
   <ol id="board"></ol>
@@ -116,7 +133,7 @@
   <div id="pad" hidden>
     <div class="steer"><b>A</b><i></i><b>D</b></div>
     <div class="btns">
-      <button data-b="32" aria-label="Dùng đồ"><b>K</b><span id="pad-item">Đồ</span></button><button data-b="16"><b>L</b>Móc</button>
+      <button id="pad-use" data-b="32" aria-label="Dùng đồ"><b>K</b><span id="pad-item">Đồ</span></button><button data-b="16"><b>L</b><span id="pad-hook">Móc</span></button>
       <button data-b="8"><b>W</b>Tốc</button><button data-b="4"><b>Shift</b>Drift</button>
     </div>
     <button data-b="2" class="stop"><b>S</b>Phanh</button>
@@ -126,7 +143,7 @@
 <dialog id="rules" aria-labelledby="rules-l">
   <header><h2 id="rules-l">Chọn chế độ</h2><button id="rulex">Đóng</button></header>
   <div id="rulegrid"></div>
-  <p>Chế độ nào cũng chơi lẻ hoặc chia đội được, chọn kiểu đội trong phòng chờ.</p>
+  <p>Chọn kiểu đội trong phòng chờ. Cargo Clash luôn chia hai đội, các chế độ khác chơi lẻ cũng được.</p>
 </dialog>
 <dialog id="maps" class="wide" aria-labelledby="maps-l">
   <header><h2 id="maps-l"></h2><button id="mapx">Đóng</button></header>

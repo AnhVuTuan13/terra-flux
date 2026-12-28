@@ -1,4 +1,5 @@
 import { pitAt, roll, spotAt, touches, weatherAt, windAt, type Spot } from './hazards.ts';
+import { BLOCKS, createHaul, depotX, grab, HAUL, loadOf, boxNear, settleHaul, startAt, trail, type Haul } from './haul.ts';
 import type { MapId, Phase } from './maps.ts';
 import { Cut, HALF_WIDTH, trackOf, type Track } from './track.ts';
 
@@ -207,6 +208,8 @@ export interface World {
   crates: number[];
   /** Loại dần: cứ chừng này tick thì loại một xe; 0 là đua thường, đủ vòng thì về đích. */
   every: number;
+  /** Cargo Clash; null là trận đua. */
+  haul: Haul | null;
 }
 
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
@@ -215,9 +218,14 @@ export const angle = (a: number): number => a - Math.round(a / (2 * Math.PI)) * 
 export function createWorld(teams: number[], map: MapId = 'xuan', every = 0): World {
   const T = trackOf(map);
   const cars = teams.map((team, i): Car => {
-    const s = T.wrap(-7 - i * 4.2);
-    const d = i % 2 ? 3.2 : -3.2;
-    const p = T.pointAt(s, d);
+    let s = T.wrap(-7 - i * 4.2);
+    let d = i % 2 ? 3.2 : -3.2;
+    let p: { x: number; y: number; z: number; yaw: number } = T.pointAt(s, d);
+    if (T.field) {
+      const mates = teams.flatMap((t, k) => (t === team ? [k] : []));
+      p = { y: 0, ...startAt(team, mates.indexOf(i), mates.length) };
+      ({ s, d } = T.locate(p.x, p.z, 0));
+    }
     return {
       x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0, yaw: p.yaw, yawV: 0, s, d, prog: s - T.length,
       flux: 30, steer: 0, btn: 0, prev: 0, st: 0, drift: 0, driftT: 0, mini: 0,
@@ -226,7 +234,7 @@ export function createWorld(teams: number[], map: MapId = 'xuan', every = 0): Wo
       bumpAt: -99, bump: 0, dead: 0, ground: 1, done: 0, slip: 0, boosting: 0, team, cut: 0, leap: -99, out: 0,
     };
   });
-  return { map, tick: 0, go: COUNTDOWN, next: 1, cars, things: [], crates: T.crates.map(() => 0), every };
+  return { map, tick: 0, go: COUNTDOWN, next: 1, cars, things: [], crates: T.crates.map(() => 0), every, haul: T.field ? createHaul(cars.length) : null };
 }
 
 /** Bỏ cuộc hoặc bị loại: xe biến khỏi đường, giữ quãng đường đã đi để xếp hạng. out: tick bị loại, chỉ dùng ở Loại dần. */
@@ -246,6 +254,9 @@ export const settled = (w: World): boolean => timeUp(w) || w.cars.every((c) => c
 
 /** Chỉ số xe theo thứ hạng: xe về đích theo giờ, rồi xe còn đua, rồi xe bỏ cuộc; hai nhóm sau theo quãng đường. Loại dần thì bị loại càng muộn càng đứng trên. */
 export function order(w: World): number[] {
+  const men = w.haul?.men;
+  // Cargo Clash: ai mang về nhiều điểm hơn đứng trên.
+  if (men) return men.map((_, i) => i).sort((a, b) => men[b]!.points - men[a]!.points || men[b]!.knocks - men[a]!.knocks || a - b);
   return w.cars.map((_, i) => i).sort((a, b) => {
     const p = w.cars[a]!;
     const q = w.cars[b]!;
@@ -278,6 +289,8 @@ export const speedOf = (c: Car): number => c.vx * Math.sin(c.yaw) + c.vz * Math.
 export function hookTarget(w: World, slot: number): { hook: 1 | 2; id: number } | null {
   const c = w.cars[slot]!;
   if (c.dead || c.done || c.cut) return null;
+  // Đang chở hàng, hoặc có hàng trong tầm: phím móc dành cho hàng.
+  if (w.haul && (loadOf(w, slot) || boxNear(w, slot) >= 0)) return null;
   const T = trackOf(w.map);
   for (let i = 0; i < T.anchors.length; i++) {
     const a = T.anchors[i]!;
@@ -312,6 +325,9 @@ function hit(w: World, c: Car, power: number): void {
   c.bump = power;
 }
 
+/** Cargo Clash, gọi sau mỗi step và chỉ ở máy chủ. */
+export const settleCargo = (w: World): void => settleHaul(w, guard);
+
 /** Trúng đòn. Khiên đỡ được một đòn; vừa trúng xong thì được miễn. */
 function strike(w: World, c: Car): void {
   if (guard(c)) return;
@@ -326,6 +342,7 @@ function strike(w: World, c: Car): void {
   release(c, 0);
   c.bumpAt = w.tick;
   c.bump = 14;
+  w.haul?.hits.push({ slot: w.cars.indexOf(c), from: -1, x: Math.sin(c.yaw), z: Math.cos(c.yaw), sure: true });
 }
 function guard(c: Car): boolean {
   if (c.safe || c.done || c.dead) return true;
@@ -399,6 +416,11 @@ function use(w: World, slot: number): boolean {
 
 /** Xe đã về đích tự chạy chậm theo tim đường. */
 function cruise(T: Track, c: Car): void {
+  if (T.field) {
+    c.steer = 0;
+    c.btn = speedOf(c) > 1 ? BRAKE : 0;
+    return;
+  }
   const p = T.pointAt(c.s + 12, c.d * 0.8);
   const want = angle(Math.atan2(p.x - c.x, p.z - c.z) - c.yaw);
   c.steer = clamp(-want * 2.5, -1, 1);
@@ -417,8 +439,10 @@ function airOf(T: Track, tick: number): Air {
   return { phase: T.def.phases[q.i]!, index: q.i, wind: windAt(T, q), spots: T.hazards.map((h, i) => spotAt(T, h, i, tick)) };
 }
 
-function drive(w: World, T: Track, air: Air, slot: number, rank: number): void {
+function drive(w: World, T: Track, air: Air, slot: number, rank: number, used: boolean): void {
   const c = w.cars[slot]!;
+  /** Hàng đang chở. */
+  const load = loadOf(w, slot);
   const held = c.spin ? 0 : c.btn;
   const wheel = c.spin ? 0 : c.steer;
   const pressed = held & ~c.prev;
@@ -434,10 +458,11 @@ function drive(w: World, T: Track, air: Air, slot: number, rank: number): void {
   let fz = Math.cos(c.yaw);
   const vf0 = c.vx * fx + c.vz * fz;
   c.st += clamp(wheel - c.st, -DT * TUNE.steerIn, DT * TUNE.steerIn);
-  c.flux = Math.min(MAX_FLUX, c.flux + (1.2 + rank * 0.8) * DT);
+  c.flux = Math.min(MAX_FLUX, c.flux + (w.haul ? HAUL.flux : 1.2 + rank * 0.8) * DT);
 
   // Móc kéo.
-  if (pressed & HOOK && !c.hook && !c.hookCd) {
+  if (used) release(c, 0);
+  else if (pressed & HOOK && !c.hook && !c.hookCd) {
     const t = hookTarget(w, slot);
     if (t) {
       c.hook = t.hook;
@@ -458,7 +483,7 @@ function drive(w: World, T: Track, air: Air, slot: number, rank: number): void {
   c.slip = 0;
   for (let i = 0; i < w.cars.length; i++) {
     const o = w.cars[i]!;
-    if (i === slot || o.dead) continue;
+    if (i === slot || o.dead || w.haul) continue;
     const gap = T.along(o.s, c.s);
     if (gap > 3 && gap < 15 && o.cut === c.cut && Math.abs(o.d - c.d) < 1.8 && vf0 > 18) c.slip = 1;
   }
@@ -472,7 +497,7 @@ function drive(w: World, T: Track, air: Air, slot: number, rank: number): void {
   let stream = 0;
   let ice = false;
   /** Tay lái còn ăn bao nhiêu phần. */
-  let hold = 1;
+  let hold = load ? HAUL.turn[load.kind]! : 1;
   if (c.ground && !c.cut) {
     for (const z of T.zones) {
       if ((z.when && !z.when.includes(air.index)) || Math.abs(T.along(c.s, z.s)) > z.len || Math.abs(c.d - z.d) > z.wide) continue;
@@ -543,7 +568,7 @@ function drive(w: World, T: Track, air: Air, slot: number, rank: number): void {
   c.boosting = held & BOOST && c.flux > (c.boosting ? TUNE.boostCost * DT : 4) && !c.done ? 1 : 0;
   if (c.boosting) c.flux = Math.max(0, c.flux - TUNE.boostCost * DT);
   const push = c.boosting || c.mini > 0;
-  const top = Math.min(TUNE.maxTop, cut?.side ? cut.top : Infinity, (push ? TUNE.boostTop : TUNE.top) + (c.slip ? 2.5 : 0) + Math.min(5, rank) * 0.25 + (c.hook === 2 ? 7 : 0) - (c.slow ? TUNE.slowTop : 0) + extra);
+  const top = Math.min(TUNE.maxTop, cut?.side ? cut.top : Infinity, (push ? TUNE.boostTop : TUNE.top) + (c.slip ? 2.5 : 0) + Math.min(5, rank) * 0.25 + (c.hook === 2 ? 7 : 0) - (c.slow ? TUNE.slowTop : 0) + extra) * (load ? HAUL.top[load.kind]! : 1);
 
   // Drift.
   if (!c.drift && held & DRIFT && Math.abs(wheel) > 0.3 && vf0 > 14 && c.ground && !c.hook) {
@@ -621,7 +646,7 @@ function drive(w: World, T: Track, air: Air, slot: number, rank: number): void {
   place(T, c);
   fence(w, T, c);
   floor(w, T, air, c);
-  if (!w.every && !c.done && c.prog >= LAPS * T.length && !timeUp(w)) c.done = w.tick;
+  if (!w.every && !w.haul && !c.done && c.prog >= LAPS * T.length && !timeUp(w)) c.done = w.tick;
 }
 
 /** Trên đường mây: đang bay thì gió dẫn xe về giữa cung đường; chạm mây thì tự lái, gió chỉ đỡ một phần. */
@@ -759,12 +784,45 @@ function tow(w: World, c: Car): void {
 }
 
 function fence(w: World, T: Track, c: Car): void {
+  if (T.field) return arena(w, c);
   const q = c.cut > 0 ? T.cuts[c.cut - 1]! : null;
   if (q?.side) return wall(w, c, q.at((c.s - q.from) / (q.to - q.from)), Cut.WIDE);
   if (c.cut) return;
   // Quãng không rào, hoặc đã rơi khỏi mép: không có gì giữ lại.
   if (T.isOpen(c.s) || (c.y < T.roadY(c.s) - 0.9 && !T.gapNear(c.s))) return;
   wall(w, c, T.pointAt(c.s), T.half(c.s));
+}
+/** Rào quanh sân mở, bốn khối cản, và kho đối phương đẩy xe lạ ra. */
+function arena(w: World, c: Car): void {
+  /** (nx, nz) hướng ra xa vật; over là phần xe đã lấn vào. */
+  const press = (nx: number, nz: number, over: number, soft = false): void => {
+    if (over <= 0) return;
+    c.x += nx * over;
+    c.z += nz * over;
+    const vn = -(c.vx * nx + c.vz * nz);
+    // Đầu xe tự xoay dần dọc theo mặt vật về phía đang chạy, không bao giờ kẹt.
+    const [fx, fz] = [Math.sin(c.yaw), Math.cos(c.yaw)];
+    if (fx * nx + fz * nz < 0) {
+      const way = fx * nz - fz * nx >= 0 ? 1 : -1;
+      const off = angle(Math.atan2(nz * way, -nx * way) - c.yaw);
+      c.yaw += clamp(off, -1, 1) * 2.2 * DT + off * clamp(vn * 0.03, 0, 0.25);
+    }
+    if (vn <= 0) return;
+    const keep = 1 - Math.min(0.3, vn * 0.022);
+    c.vx = (c.vx + nx * vn * 1.3) * keep;
+    c.vz = (c.vz + nz * vn * 1.3) * keep;
+    if (vn > 9) c.drift = 0;
+    if (!soft) hit(w, c, vn);
+  };
+  const round = (x: number, z: number, r: number, soft = false): void => {
+    const far = Math.hypot(c.x - x, c.z - z) || 1;
+    press((c.x - x) / far, (c.z - z) / far, r + 1.2 - far, soft);
+  };
+  for (const [x, z] of BLOCKS) round(x, z, HAUL.blockR);
+  round(depotX(1 - c.team), 0, HAUL.depotR, true);
+  press(-Math.sign(c.x), 0, Math.abs(c.x) - HAUL.halfX + 1.3);
+  press(0, -Math.sign(c.z), Math.abs(c.z) - HAUL.halfZ + 1.3);
+  place(trackOf(w.map), c);
 }
 /** Rào hai bên, cách tim đường half mét. */
 function wall(w: World, c: Car, p: { yaw: number }, half: number): void {
@@ -901,6 +959,7 @@ function collide(w: World): void {
       b.vz += nz * imp * kb;
       hit(w, a, vn);
       hit(w, b, vn);
+      if (w.haul && a.team !== b.team && vn >= HAUL.knock) w.haul.hits.push({ slot: i, from: j, x: -nx, z: -nz, sure: false }, { slot: j, from: i, x: nx, z: nz, sure: false });
     }
   }
 }
@@ -1018,12 +1077,14 @@ export function step(w: World): void {
   const rank: number[] = [];
   order(w).forEach((slot, r) => (rank[slot] = r));
   const late = timeUp(w);
+  if (w.haul) w.haul.hits = [];
+  const used = w.haul && w.tick > w.go ? grab(w, HOOK) : null;
   w.cars.forEach((c, i) => {
     const gone = c.prog;
     if (c.done || late) cruise(T, c);
     if (c.dead) {
       if (--c.dead === 0) respawn(T, c);
-    } else if (w.tick > w.go) drive(w, T, air, i, rank[i]!);
+    } else if (w.tick > w.go) drive(w, T, air, i, w.haul ? 0 : rank[i]!, used?.has(i) ?? false);
     // Hết giờ thì xe chỉ chạy cho vui, quãng đường chốt lại.
     if (late) c.prog = gone;
     c.prev = c.btn;
@@ -1032,4 +1093,5 @@ export function step(w: World): void {
   things(w, T);
   nature(w, T, air);
   crates(w, T, air, rank);
+  if (w.haul) trail(w);
 }

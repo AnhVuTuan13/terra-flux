@@ -1,6 +1,6 @@
 # TERRA-FLUX
 
-Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Chín con vật ngộ nghĩnh lái năm kiểu xe đồ chơi. Có mười ba bản đồ và ba chế độ: Đua thường ba vòng, Giải đấu bốn chặng, Loại dần.
+Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Chín con vật ngộ nghĩnh lái năm kiểu xe đồ chơi. Có mười ba bản đồ và bốn chế độ: Đua thường ba vòng, Giải đấu bốn chặng, Loại dần, Cargo Clash (hai đội chở hàng về kho).
 
 ## Chạy
 
@@ -145,10 +145,15 @@ Nhạc là tệp mp3 đặt ở `client/public/music/`, đúng tên trong bảng
 | `level.mp3` | [VICTORY _ LEVEL COMPLETE MUSIC 4](https://pixabay.com/music/happy-childrens-tunes-victory-level-complete-music-4-466090/), cartoon_music | Về nhì, ba; chạy một mình xong; đợi kết quả đội |
 | `vodevil.mp3` | [Vodevil](https://pixabay.com/music/comedy-vodevil-15550/), SergeQuadrado | Về cuối, đội thua |
 | `comedy.mp3` | [Funny Comedy Cartoon Background Music](https://pixabay.com/music/cartoons-funny-comedy-cartoon-background-music-340853/), ViacheslavStarostin | Từ hạng tư tới trước hạng cuối |
+| `cargo.mp3` | [Cartoon Chase](https://pixabay.com/music/cartoons-cartoon-chase-295741/), Echo_Media | Cargo Clash; nhanh hơn 6% ở 30 giây cuối |
 
 Pixabay cho dùng miễn phí trong game nhưng cấm phát tán lại nguyên bài, nên các tệp mp3 không đưa vào git. Hai bài `vodevil` và `comedy` có đăng ký Content ID: video quay màn hình có nhạc này có thể bị YouTube nhận bản quyền.
 
 Lúc đếm ngược nhạc nhỏ lại; tăng tốc thì vẫn bài đó, chỉ to và sáng tiếng hơn; về đích thì nhạc đua nhỏ dần rồi mới tới nhạc kết quả. Chỉnh trong `client/src/music.ts`.
+
+## Màn hình tải
+
+Hiện khi mở trang và trước mỗi trận phải đổi cảnh. Phía sau nó game dựng cảnh, dịch shader và tải nhạc trận. Máy chủ đợi mọi người dựng xong rồi mới đếm giờ, lâu nhất 15 giây (`LOAD` trong `server/room.ts`); ai chưa xong thì vào sau.
 
 ## Phòng
 

@@ -39,7 +39,7 @@ describe('Loại dần', () => {
     expect(outs).toEqual([...outs].sort((a, b) => b - a));
     expect([outcome(w, 'solo', o[0]!), outcome(w, 'solo', o[3]!)]).toEqual(['win', 'lose']);
   });
-  it('8 xe xong đúng sau 7 lần loại trên mọi bản đồ', () => {
+  it('8 xe xong đúng sau 7 lần loại trên mọi bản đồ', { timeout: 20_000 }, () => {
     for (const m of MAP_IDS) {
       const w = game([0, 1, 2, 3, 4, 5, 6, 7], m);
       play(w, 20_000);

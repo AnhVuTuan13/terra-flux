@@ -1,14 +1,15 @@
-import { MAPS, type MapPick } from '../../shared/maps.ts';
+import { MAPS, type MapId, type MapPick } from '../../shared/maps.ts';
 import { trackOf } from '../../shared/track.ts';
 import { THEMES } from './themes.ts';
 
-export const mapName = (m: MapPick): string => (m === 'any' ? 'Ngẫu nhiên' : MAPS[m].name);
+export const mapName = (m: MapPick | MapId): string => (m === 'any' ? 'Ngẫu nhiên' : MAPS[m].name);
 
 /** Mỗi ảnh một mã riêng: màu nền trùng mã với ảnh đang bị ẩn thì sẽ không hiện. */
 let uid = 0;
 
 /** Ảnh nhỏ: hình vòng đua trên nền màu của bản đồ. */
-function picture(m: MapPick): string {
+function picture(m: MapPick | MapId): string {
+  if (m === 'san') return '<svg viewBox="0 0 92 72" aria-hidden="true"><rect width="92" height="72" fill="#7ed04b"/><rect x="8" y="14" width="76" height="44" rx="4" fill="#5f6684" stroke="#fff" stroke-width="3"/><path d="M46 15v42" stroke="#fff" stroke-width="2" stroke-dasharray="4 3"/><circle cx="19" cy="36" r="6" fill="#3e8bff"/><circle cx="73" cy="36" r="6" fill="#f0433a"/><path d="M42 24h8v8h-8zM42 40h8v8h-8z" fill="#ffd23f"/></svg>';
   if (m === 'any') return '<svg viewBox="0 0 92 72" aria-hidden="true"><rect width="92" height="72" fill="#17324a"/><text x="46" y="52" font-size="44" font-weight="900" text-anchor="middle" fill="#ffc414">?</text></svg>';
   uid++;
   const T = trackOf(m);
@@ -37,7 +38,7 @@ export function stageCard(m: MapPick, n: number): HTMLButtonElement {
 }
 
 /** Nút giới thiệu một bản đồ: tên, thử thách, lợi thế. */
-export function mapCard(m: MapPick): HTMLButtonElement {
+export function mapCard(m: MapPick | MapId): HTMLButtonElement {
   const b = document.createElement('button');
   b.className = 'mapcard';
   b.dataset.map = m;

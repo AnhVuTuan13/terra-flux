@@ -52,6 +52,14 @@ const base = {
 } satisfies Partial<Theme>;
 
 export const THEMES: Record<MapId, Theme> = {
+  san: {
+    ...base,
+    moods: [{ ...day, fog: [0xb9e6f7, 170, 520] }],
+    road: [0x5f6684, 0x5f6684],
+    plants: [['round', 4], ['pine', 3], ['rock', 0.6]],
+    dense: 900,
+    card: ['#4fb4ef', '#7ed04b'],
+  },
   xuan: {
     ...base,
     moods: [

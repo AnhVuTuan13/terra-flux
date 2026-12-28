@@ -124,8 +124,29 @@ export class Sound {
   shield(): void {
     this.tone(420, 1400, 0.3, 0.25);
   }
-  drop(): void {
-    this.tone(520, 130, 0.22, 0.3);
+  drop(k = 1): void {
+    if (k > 0) this.tone(520, 130, 0.22, 0.3 * k);
+  }
+  /** Móc được hàng. */
+  grab(k: number): void {
+    if (k <= 0) return;
+    this.tone(330, 660, 0.09, 0.28 * k, 'square');
+    this.tone(180, 90, 0.12, 0.4 * k, 'triangle', 0.07);
+  }
+  /** Hàng văng khỏi xe. */
+  fall(k: number): void {
+    if (k <= 0) return;
+    this.hiss(1200, 260, 0.25, 0.6 * k);
+    [420, 300, 190].forEach((f, i) => this.tone(f, f * 0.6, 0.11, 0.35 * k, 'triangle', i * 0.09));
+  }
+  /** Hàng vào kho; hàng nặng thì ngân dài hơn. */
+  deliver(heavy: boolean, k: number): void {
+    (heavy ? [523, 659, 784, 1047, 1319] : [659, 988]).forEach((f, i) => this.tone(f, f, heavy ? 0.2 : 0.14, 0.26 * k, 'triangle', i * 0.08));
+    if (heavy) this.tone(130, 65, 0.4, 0.45 * k, 'triangle');
+  }
+  /** Còn 30 giây. */
+  rush(): void {
+    [0, 0.16, 0.32].forEach((t) => this.tone(880, 880, 0.1, 0.22, 'square', t));
   }
   shot(k: number): void {
     if (k > 0) this.tone(760, 210, 0.16, 0.35 * k, 'square');
