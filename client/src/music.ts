@@ -7,8 +7,8 @@ import { order, settled, type World } from '../../shared/sim.ts';
 export const SONGS = ['race', 'playful', 'snazzy', 'otoon', 'arcade', 'winner', 'level', 'vodevil', 'comedy', 'cargo', 'port'] as const;
 export type SongId = (typeof SONGS)[number];
 
-/** cargo, port: số tạm, đo lại khi có tệp. Bù độ to để các bài nghe ngang nhau: đo từng tệp theo BS.1770 rồi đưa hết về -15 LUFS. */
-const GAIN: Record<SongId, number> = { race: 0.37, playful: 0.65, snazzy: 0.75, otoon: 0.98, arcade: 0.84, winner: 0.69, level: 0.98, vodevil: 0.65, comedy: 0.84, cargo: 0.7, port: 0.7 };
+/** Bù độ to để các bài nghe ngang nhau: đo từng tệp theo BS.1770 rồi đưa hết về -15 LUFS. */
+const GAIN: Record<SongId, number> = { race: 0.37, playful: 0.65, snazzy: 0.75, otoon: 0.98, arcade: 0.84, winner: 0.69, level: 0.98, vodevil: 0.65, comedy: 0.84, cargo: 0.89, port: 0.62 };
 
 const MAP_SONG: Record<MapId, SongId> = {
   san: 'cargo',
