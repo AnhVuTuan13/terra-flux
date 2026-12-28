@@ -1,5 +1,5 @@
 import { HAUL } from './haul.ts';
-import { line, MAPS, type Hazard, type MapDef, type MapId, type Seg, type Zone } from './maps.ts';
+import { isYard, line, MAPS, type Hazard, type MapDef, type MapId, type Seg, type Zone } from './maps.ts';
 
 /** Đường đua: đoạn thẳng và cung tròn nối nhau thành vòng kín. Đơn vị mét; right là bên phải theo chiều chạy. */
 export const HALF_WIDTH = 8;
@@ -434,6 +434,6 @@ class Field extends Track {
 const made = new Map<MapId, Track>();
 export function trackOf(id: MapId): Track {
   let t = made.get(id);
-  if (!t) made.set(id, (t = id === 'san' ? new Field(id) : new Track(id)));
+  if (!t) made.set(id, (t = isYard(id) ? new Field(id) : new Track(id)));
   return t;
 }

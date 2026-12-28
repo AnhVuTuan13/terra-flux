@@ -4,14 +4,15 @@ import { cupTable, STAGES, teamScores, type Cup, type Mode } from '../../shared/
 import { order, settled, type World } from '../../shared/sim.ts';
 
 /** Tệp nhạc nằm ở client/public/music/<id>.mp3. Thiếu tệp nào thì đoạn đó im lặng, game vẫn chạy. */
-export const SONGS = ['race', 'playful', 'snazzy', 'otoon', 'arcade', 'winner', 'level', 'vodevil', 'comedy', 'cargo'] as const;
+export const SONGS = ['race', 'playful', 'snazzy', 'otoon', 'arcade', 'winner', 'level', 'vodevil', 'comedy', 'cargo', 'port'] as const;
 export type SongId = (typeof SONGS)[number];
 
-/** cargo: số tạm, đo lại khi có tệp. Bù độ to để các bài nghe ngang nhau: đo từng tệp theo BS.1770 rồi đưa hết về -15 LUFS. */
-const GAIN: Record<SongId, number> = { race: 0.37, playful: 0.65, snazzy: 0.75, otoon: 0.98, arcade: 0.84, winner: 0.69, level: 0.98, vodevil: 0.65, comedy: 0.84, cargo: 0.7 };
+/** cargo, port: số tạm, đo lại khi có tệp. Bù độ to để các bài nghe ngang nhau: đo từng tệp theo BS.1770 rồi đưa hết về -15 LUFS. */
+const GAIN: Record<SongId, number> = { race: 0.37, playful: 0.65, snazzy: 0.75, otoon: 0.98, arcade: 0.84, winner: 0.69, level: 0.98, vodevil: 0.65, comedy: 0.84, cargo: 0.7, port: 0.7 };
 
 const MAP_SONG: Record<MapId, SongId> = {
   san: 'cargo',
+  cang: 'port',
   xuan: 'playful',
   ha: 'race',
   thu: 'race',
@@ -209,7 +210,7 @@ export class Music {
     this.shelf.detune.setTargetAtTime(on ? -600 : 0, t, 0.3);
   }
 
-  /** Cuối trận Cargo Clash: vẫn bài đó, nhanh hơn chút, giữ nguyên cao độ. */
+  /** Cuối trận Tranh hàng: vẫn bài đó, nhanh hơn chút, giữ nguyên cao độ. */
   rush(on: boolean): void {
     if (on === this.fast) return;
     this.fast = on;

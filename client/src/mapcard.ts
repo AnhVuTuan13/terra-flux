@@ -1,15 +1,26 @@
-import { MAPS, type MapId, type MapPick } from '../../shared/maps.ts';
+import { depotX, HAUL, YARDS } from '../../shared/haul.ts';
+import { isYard, MAPS, type MapPick, type YardId, type YardPick } from '../../shared/maps.ts';
 import { trackOf } from '../../shared/track.ts';
+import { TEAM_COLORS } from './teams.ts';
 import { THEMES } from './themes.ts';
 
-export const mapName = (m: MapPick | MapId): string => (m === 'any' ? 'Ngẫu nhiên' : MAPS[m].name);
+export const mapName = (m: MapPick | YardPick): string => (m === 'any' ? 'Ngẫu nhiên' : MAPS[m].name);
 
 /** Mỗi ảnh một mã riêng: màu nền trùng mã với ảnh đang bị ẩn thì sẽ không hiện. */
 let uid = 0;
 
+const css = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
+/** Ảnh nhỏ của sân mở, nhìn từ trên xuống. */
+function field(id: YardId): string {
+  const { posts, stacks, spots } = YARDS[id];
+  const look = THEMES[id];
+  const { halfX, halfZ, depotR } = HAUL;
+  return `<svg viewBox="-133 -104 266 208" aria-hidden="true"><rect x="-133" y="-104" width="266" height="208" fill="${look.card[1]}"/><rect x="${-halfX}" y="${-halfZ}" width="${halfX * 2}" height="${halfZ * 2}" rx="10" fill="${css(look.road[0])}" stroke="#fff" stroke-width="7"/>${posts.map(([x, z, r]) => `<circle cx="${x}" cy="${z}" r="${r + 2}" fill="#7ed04b"/>`).join('')}${stacks.map(([x, z, hx, hz]) => `<rect x="${x - hx}" y="${z - hz}" width="${hx * 2}" height="${hz * 2}" rx="2" fill="#ff9d3c"/>`).join('')}${spots.slice(0, 4).map(([x, z]) => `<rect x="${x - 6}" y="${z - 6}" width="12" height="12" rx="2" fill="#ffd23f"/>`).join('')}${[0, 1].map((t) => `<circle cx="${depotX(t)}" cy="0" r="${depotR + 5}" fill="${css(TEAM_COLORS[t]!)}"/>`).join('')}</svg>`;
+}
+
 /** Ảnh nhỏ: hình vòng đua trên nền màu của bản đồ. */
-function picture(m: MapPick | MapId): string {
-  if (m === 'san') return '<svg viewBox="0 0 92 72" aria-hidden="true"><rect width="92" height="72" fill="#7ed04b"/><rect x="8" y="14" width="76" height="44" rx="4" fill="#5f6684" stroke="#fff" stroke-width="3"/><path d="M46 15v42" stroke="#fff" stroke-width="2" stroke-dasharray="4 3"/><circle cx="19" cy="36" r="6" fill="#3e8bff"/><circle cx="73" cy="36" r="6" fill="#f0433a"/><path d="M42 24h8v8h-8zM42 40h8v8h-8z" fill="#ffd23f"/></svg>';
+function picture(m: MapPick | YardPick): string {
+  if (isYard(m)) return field(m);
   if (m === 'any') return '<svg viewBox="0 0 92 72" aria-hidden="true"><rect width="92" height="72" fill="#17324a"/><text x="46" y="52" font-size="44" font-weight="900" text-anchor="middle" fill="#ffc414">?</text></svg>';
   uid++;
   const T = trackOf(m);
@@ -38,7 +49,7 @@ export function stageCard(m: MapPick, n: number): HTMLButtonElement {
 }
 
 /** Nút giới thiệu một bản đồ: tên, thử thách, lợi thế. */
-export function mapCard(m: MapPick | MapId): HTMLButtonElement {
+export function mapCard(m: MapPick | YardPick): HTMLButtonElement {
   const b = document.createElement('button');
   b.className = 'mapcard';
   b.dataset.map = m;

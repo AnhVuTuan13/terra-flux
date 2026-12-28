@@ -1,4 +1,4 @@
-import type { MapId, MapPick, RaceMap } from './maps.ts';
+import type { MapId, MapPick, RaceMap, YardPick } from './maps.ts';
 import type { Haul } from './haul.ts';
 import type { Car, Thing, World } from './sim.ts';
 
@@ -18,9 +18,9 @@ export const RULES: Record<Rule, { label: string; note: string; brief: string; t
   race: { label: 'Đua thường', note: 'Ba vòng, ai về đích trước thì thắng.', brief: '', teams: 1 },
   cup: { label: 'Giải đấu', note: 'Đua liền 4 bản đồ, cộng điểm từng chặng, cao điểm nhất thì vô địch.', brief: 'Cộng điểm cả bốn chặng', teams: 2 },
   out: { label: 'Loại dần', note: 'Cứ 20 giây xe đứng cuối bị loại, trụ lại cuối cùng thì thắng.', brief: 'Cứ 20 giây loại xe đứng cuối', teams: 2 },
-  cargo: { label: 'Cargo Clash', note: 'Hai đội móc hàng ở giữa sân chở về kho mình, 3 phút ai nhiều điểm hơn thì thắng.', brief: 'Móc hàng ở giữa sân, chở về kho đội mình', teams: 2 },
+  cargo: { label: 'Tranh hàng', note: 'Hai đội móc hàng ở giữa sân chở về kho mình, 3 phút ai nhiều điểm hơn thì thắng.', brief: 'Móc hàng ở giữa sân, chở về kho đội mình', teams: 2 },
 };
-/** Số xe tối đa: Cargo Clash luôn đúng hai đội. */
+/** Số xe tối đa: Tranh hàng luôn đúng hai đội. */
 export const carsOf = (rule: Rule, mode: Mode): number => (rule === 'cargo' ? MODES[mode].size * 2 : MODES[mode].cars);
 /** Kiểu đội dùng được: giữ kiểu đang chọn, không được thì lấy kiểu nhỏ nhất đủ chỗ. */
 export const fitMode = (rule: Rule, mode: Mode, people: number): Mode =>
@@ -75,6 +75,8 @@ export interface RoomInfo {
   name: string;
   /** Bản đồ chủ phòng chọn, và bản đồ của trận này. */
   pick: MapPick;
+  /** Sân chủ phòng chọn cho Tranh hàng; máy chủ bản cũ không gửi. */
+  yard?: YardPick;
   map: MapId;
   locked: boolean;
   /** Số giây còn lại trước khi phòng chờ tự đóng. */
@@ -106,6 +108,7 @@ export interface RoomRow {
   mode: Mode;
   rule: Rule;
   pick: MapPick;
+  yard?: YardPick;
   people: number;
   max: number;
   racing: boolean;
@@ -125,10 +128,11 @@ export const MOODS = [
 ] as const;
 
 export type ClientMsg =
-  | (Look & { t: 'hello'; name: string; join?: string; pass?: string; room?: string; map?: MapPick; practice?: boolean; bots?: number; rule?: Rule; maps?: MapPick[]; loads?: boolean })
+  | (Look & { t: 'hello'; name: string; join?: string; pass?: string; room?: string; map?: MapPick; yard?: YardPick; practice?: boolean; bots?: number; rule?: Rule; maps?: MapPick[]; loads?: boolean })
   /** Vào lại đúng chỗ cũ sau khi rớt mạng, bằng khóa nhận được lúc vào phòng. */
   | { t: 'back'; key: string }
   | { t: 'map'; map: MapPick }
+  | { t: 'yard'; yard: YardPick }
   | { t: 'mode'; mode: Mode }
   | { t: 'rule'; rule: Rule }
   | { t: 'maps'; maps: MapPick[] }
@@ -171,7 +175,7 @@ export interface Packed {
   b: number[][];
   q: number[];
   e: number;
-  /** Cargo Clash: kiện hàng, từng xe, điểm hai đội, tick kết thúc. */
+  /** Tranh hàng: kiện hàng, từng xe, điểm hai đội, tick kết thúc. */
   h?: { b: number[][]; m: number[][]; s: number[]; o: number } | null;
 }
 const BOX_KEYS = ['kind', 'state', 'x', 'z', 'by', 'at', 'spot'] as const satisfies readonly (keyof Haul['boxes'][number])[];

@@ -1,14 +1,14 @@
 import { roll } from './hazards.ts';
+import type { YardId } from './maps.ts';
 import type { Car, World } from './sim.ts';
 
-/** Cargo Clash: hai đội chở hàng ở giữa sân về kho mình. Luật đầy đủ ở CARGO-CLASH.md; mọi số đều là số thử. */
+/** Tranh hàng: hai đội chở hàng ở giữa sân về kho mình. Luật đầy đủ ở CARGO-CLASH.md; mọi số đều là số thử. */
 export const HAUL = {
   /** Nửa dài (trục x) và nửa rộng (trục z) của sân. */
   halfX: 110,
   halfZ: 65,
   depotX: 85,
   depotR: 9,
-  blockR: 6,
   startX: 70,
   time: 180 * 60,
   extra: 60 * 60,
@@ -38,9 +38,24 @@ export const HAUL = {
   apart: 6,
   flux: 2.5,
 };
-export const BLOCKS = [[-45, -30], [-45, 30], [45, -30], [45, 30]] as const;
-/** Điểm ra hàng; bốn điểm đầu nằm trên vạch giữa sân, dùng lúc mở trận. */
-export const SPOTS: readonly (readonly [number, number])[] = [0, -16, 16].flatMap((x) => [-12, 12, -36, 36].map((z) => [x, z] as const));
+/** Phần riêng của từng sân; cỡ sân, kho và chỗ xuất phát thì sân nào cũng như nhau. */
+export interface Yard {
+  /** Vật cản tròn: x, z, bán kính. */
+  posts: readonly (readonly [number, number, number])[];
+  /** Vật cản chữ nhật, cạnh song song với sân: x, z, nửa dài theo x, nửa rộng theo z. */
+  stacks: readonly (readonly [number, number, number, number])[];
+  /** Điểm ra hàng; bốn điểm đầu nằm trên vạch giữa sân, dùng lúc mở trận. */
+  spots: readonly (readonly [number, number])[];
+}
+/** Một vật ở (x, z) và ba bản đối xứng của nó, để hai đội như nhau. */
+const four = <T extends number[]>(x: number, z: number, ...size: T): (readonly [number, number, ...T])[] => [-x, x].flatMap((a) => [-z, z].map((b) => [a, b, ...size] as const));
+const middle = [0, -16, 16].flatMap((x) => [-12, 12, -36, 36].map((z) => [x, z] as const));
+export const YARDS: Record<YardId, Yard> = {
+  san: { posts: four(45, 30, 6), stacks: [], spots: middle },
+  // Bốn dãy container mỗi bên: lối giữa và hai lối cạnh rộng 14 m, hai lối sát rào rộng 24 m.
+  cang: { posts: [], stacks: [...four(41, 12, 13, 5), ...four(41, 36, 13, 5)], spots: middle },
+};
+export const yardOf = (w: World): Yard => YARDS[w.map as YardId];
 /** Kho của đội; đội 0 ở phía x âm. */
 export const depotX = (team: number): number => (team ? 1 : -1) * HAUL.depotX;
 
@@ -71,9 +86,9 @@ export interface Haul {
   hits: { slot: number; from: number; x: number; z: number; sure: boolean }[];
 }
 
-export function createHaul(cars: number): Haul {
+export function createHaul(cars: number, map: YardId): Haul {
   const boxes = Array.from({ length: cars / 2 + 1 }, (_, i): Box => {
-    const [x, z] = SPOTS[i]!;
+    const [x, z] = YARDS[map].spots[i % 4]!;
     // Bốn kiện đầu nằm đúng vạch giữa để hai đội cách đều; dư thì ra sau.
     return i < 4 ? { kind: 0, state: LYING, x, z, by: -1, at: 0, spot: i } : { kind: 0, state: WAITING, x: 0, z: 0, by: -1, at: -1, spot: -1 };
   });
@@ -132,10 +147,10 @@ export function grab(w: World, HOOK: number): Set<number> {
   return used;
 }
 
-/** Đẩy một điểm vào chỗ móc được: trong sân, ngoài khối cản và ngoài hai kho. */
-export function clearSpot(x: number, z: number): [number, number] {
+/** Đẩy một điểm vào chỗ móc được: trong sân, ngoài vật cản và ngoài hai kho. */
+export function clearSpot(yard: Yard, x: number, z: number): [number, number] {
   for (let n = 0; n < 3; n++) {
-    for (const [cx, cz, r] of [...BLOCKS.map(([a, b]) => [a, b, HAUL.blockR + 2] as const), [depotX(0), 0, HAUL.depotR + 2] as const, [depotX(1), 0, HAUL.depotR + 2] as const]) {
+    for (const [cx, cz, r] of [...yard.posts.map(([a, b, r]) => [a, b, r + 2] as const), [depotX(0), 0, HAUL.depotR + 2] as const, [depotX(1), 0, HAUL.depotR + 2] as const]) {
       const dx = x - cx;
       const dz = z - cz;
       const far = Math.hypot(dx, dz);
@@ -145,6 +160,14 @@ export function clearSpot(x: number, z: number): [number, number] {
       x = cx + nx * r;
       z = cz + nz * r;
     }
+    for (const [cx, cz, hx, hz] of yard.stacks) {
+      const inX = hx + 2 - Math.abs(x - cx);
+      const inZ = hz + 2 - Math.abs(z - cz);
+      if (inX <= 0 || inZ <= 0) continue;
+      // Ra theo cạnh gần nhất.
+      if (inX < inZ) x += x < cx ? -inX : inX;
+      else z += z < cz ? -inZ : inZ;
+    }
     x = Math.min(HAUL.halfX - 3, Math.max(3 - HAUL.halfX, x));
     z = Math.min(HAUL.halfZ - 3, Math.max(3 - HAUL.halfZ, z));
   }
@@ -152,7 +175,7 @@ export function clearSpot(x: number, z: number): [number, number] {
 }
 /** Hàng rời khỏi xe, văng theo hướng (dx, dz). */
 function loosen(w: World, b: Box, dx: number, dz: number): void {
-  const [x, z] = clearSpot(b.x + dx * HAUL.throw, b.z + dz * HAUL.throw);
+  const [x, z] = clearSpot(yardOf(w), b.x + dx * HAUL.throw, b.z + dz * HAUL.throw);
   w.haul!.men[b.by]!.rest = w.tick + HAUL.rest;
   Object.assign(b, { state: LYING, x, z, by: -1, at: w.tick, spot: -1 });
 }
@@ -215,10 +238,11 @@ export function settleHaul(w: World, guard: (c: Car) => boolean): void {
     if (b.state !== WAITING) continue;
     if (b.at < 0) b.at = w.go + HAUL.again;
     if (b.spot < 0 && w.tick >= b.at - HAUL.warn) {
-      const free = SPOTS.flatMap(([x, z], i) => (openSpot(w, b, x, z) ? [i] : []));
+      const { spots } = yardOf(w);
+      const free = spots.flatMap(([x, z], i) => (openSpot(w, b, x, z) ? [i] : []));
       if (!free.length) continue;
       b.spot = free[Math.floor(roll(w.tick, h.boxes.indexOf(b) + 23) * free.length)]!;
-      [b.x, b.z] = SPOTS[b.spot]!;
+      [b.x, b.z] = spots[b.spot]!;
       b.at = w.tick + HAUL.warn;
     }
     if (b.spot >= 0 && w.tick >= b.at) Object.assign(b, { state: LYING, at: w.tick });

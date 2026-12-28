@@ -60,6 +60,15 @@ export const THEMES: Record<MapId, Theme> = {
     dense: 900,
     card: ['#4fb4ef', '#7ed04b'],
   },
+  cang: {
+    ...base,
+    moods: [{ ...day, top: 0x3fa6e6, low: 0xd4f0fa, fog: [0xc2e6f4, 180, 540] }],
+    grass: 0xc3bfb2,
+    road: [0x77808f, 0x77808f],
+    plants: [['round', 3], ['pine', 2]],
+    dense: 260,
+    card: ['#3fa6e6', '#35b8e8'],
+  },
   xuan: {
     ...base,
     moods: [

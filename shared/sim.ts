@@ -1,6 +1,6 @@
 import { pitAt, roll, spotAt, touches, weatherAt, windAt, type Spot } from './hazards.ts';
-import { BLOCKS, createHaul, depotX, grab, HAUL, loadOf, boxNear, settleHaul, startAt, trail, type Haul } from './haul.ts';
-import type { MapId, Phase } from './maps.ts';
+import { createHaul, depotX, grab, HAUL, loadOf, boxNear, settleHaul, startAt, trail, yardOf, type Haul } from './haul.ts';
+import { isYard, type MapId, type Phase } from './maps.ts';
 import { Cut, HALF_WIDTH, trackOf, type Track } from './track.ts';
 
 export const TICK_RATE = 60;
@@ -208,7 +208,7 @@ export interface World {
   crates: number[];
   /** Loại dần: cứ chừng này tick thì loại một xe; 0 là đua thường, đủ vòng thì về đích. */
   every: number;
-  /** Cargo Clash; null là trận đua. */
+  /** Tranh hàng; null là trận đua. */
   haul: Haul | null;
 }
 
@@ -234,7 +234,7 @@ export function createWorld(teams: number[], map: MapId = 'xuan', every = 0): Wo
       bumpAt: -99, bump: 0, dead: 0, ground: 1, done: 0, slip: 0, boosting: 0, team, cut: 0, leap: -99, out: 0,
     };
   });
-  return { map, tick: 0, go: COUNTDOWN, next: 1, cars, things: [], crates: T.crates.map(() => 0), every, haul: T.field ? createHaul(cars.length) : null };
+  return { map, tick: 0, go: COUNTDOWN, next: 1, cars, things: [], crates: T.crates.map(() => 0), every, haul: isYard(map) ? createHaul(cars.length, map) : null };
 }
 
 /** Bỏ cuộc hoặc bị loại: xe biến khỏi đường, giữ quãng đường đã đi để xếp hạng. out: tick bị loại, chỉ dùng ở Loại dần. */
@@ -255,7 +255,7 @@ export const settled = (w: World): boolean => timeUp(w) || w.cars.every((c) => c
 /** Chỉ số xe theo thứ hạng: xe về đích theo giờ, rồi xe còn đua, rồi xe bỏ cuộc; hai nhóm sau theo quãng đường. Loại dần thì bị loại càng muộn càng đứng trên. */
 export function order(w: World): number[] {
   const men = w.haul?.men;
-  // Cargo Clash: ai mang về nhiều điểm hơn đứng trên.
+  // Tranh hàng: ai mang về nhiều điểm hơn đứng trên.
   if (men) return men.map((_, i) => i).sort((a, b) => men[b]!.points - men[a]!.points || men[b]!.knocks - men[a]!.knocks || a - b);
   return w.cars.map((_, i) => i).sort((a, b) => {
     const p = w.cars[a]!;
@@ -325,7 +325,7 @@ function hit(w: World, c: Car, power: number): void {
   c.bump = power;
 }
 
-/** Cargo Clash, gọi sau mỗi step và chỉ ở máy chủ. */
+/** Tranh hàng, gọi sau mỗi step và chỉ ở máy chủ. */
 export const settleCargo = (w: World): void => settleHaul(w, guard);
 
 /** Trúng đòn. Khiên đỡ được một đòn; vừa trúng xong thì được miễn. */
@@ -792,7 +792,7 @@ function fence(w: World, T: Track, c: Car): void {
   if (T.isOpen(c.s) || (c.y < T.roadY(c.s) - 0.9 && !T.gapNear(c.s))) return;
   wall(w, c, T.pointAt(c.s), T.half(c.s));
 }
-/** Rào quanh sân mở, bốn khối cản, và kho đối phương đẩy xe lạ ra. */
+/** Rào quanh sân mở, các vật cản, và kho đối phương đẩy xe lạ ra. */
 function arena(w: World, c: Car): void {
   /** (nx, nz) hướng ra xa vật; over là phần xe đã lấn vào. */
   const press = (nx: number, nz: number, over: number, soft = false): void => {
@@ -818,7 +818,22 @@ function arena(w: World, c: Car): void {
     const far = Math.hypot(c.x - x, c.z - z) || 1;
     press((c.x - x) / far, (c.z - z) / far, r + 1.2 - far, soft);
   };
-  for (const [x, z] of BLOCKS) round(x, z, HAUL.blockR);
+  const yard = yardOf(w);
+  for (const [x, z, r] of yard.posts) round(x, z, r);
+  for (const [x, z, hx, hz] of yard.stacks) {
+    const dx = c.x - clamp(c.x, x - hx, x + hx);
+    const dz = c.z - clamp(c.z, z - hz, z + hz);
+    const far = Math.hypot(dx, dz);
+    if (far > 0) {
+      press(dx / far, dz / far, 1.2 - far);
+      continue;
+    }
+    // Tâm xe đã lọt vào trong (bị xe khác ép): ra theo cạnh gần nhất.
+    const inX = hx - Math.abs(c.x - x);
+    const inZ = hz - Math.abs(c.z - z);
+    if (inX < inZ) press(c.x < x ? -1 : 1, 0, inX + 1.2);
+    else press(0, c.z < z ? -1 : 1, inZ + 1.2);
+  }
   round(depotX(1 - c.team), 0, HAUL.depotR, true);
   press(-Math.sign(c.x), 0, Math.abs(c.x) - HAUL.halfX + 1.3);
   press(0, -Math.sign(c.z), Math.abs(c.z) - HAUL.halfZ + 1.3);

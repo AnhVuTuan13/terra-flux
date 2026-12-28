@@ -5,8 +5,12 @@
 export const MAP_IDS = ['xuan', 'ha', 'thu', 'dong', 'nui', 'bien', 'troi', 'rung', 'cat', 'tet', 'ma', 'pho', 'dao'] as const;
 /** Bản đồ đua, chọn được trong bảng. */
 export type RaceMap = (typeof MAP_IDS)[number];
-/** san: sân mở của Cargo Clash, không phải đường đua nên không nằm trong MAP_IDS. */
-export type MapId = RaceMap | 'san';
+/** Sân mở của Tranh hàng, không phải đường đua nên không nằm trong MAP_IDS. Hình sân ở YARDS trong haul.ts. */
+export const YARD_IDS = ['san', 'cang'] as const;
+export type YardId = (typeof YARD_IDS)[number];
+export type YardPick = YardId | 'any';
+export const isYard = (m: unknown): m is YardId => YARD_IDS.includes(m as YardId);
+export type MapId = RaceMap | YardId;
 /** any: mỗi trận một bản đồ ngẫu nhiên. */
 export type MapPick = RaceMap | 'any';
 /** Ba nhóm trong bảng chọn bản đồ. */
@@ -148,6 +152,17 @@ export const MAPS: Record<MapId, MapDef> = {
     name: 'Sân kho hàng',
     threat: 'Hàng ở giữa sân, đối phương lao vào là rơi',
     boon: 'Sân rộng, chạy hướng nào cũng được',
+    plan: [line(220)],
+    hills: [[0, 0], [1, 0]],
+    crates: [],
+    hazards: [],
+    zones: [],
+    phases: calm,
+  },
+  cang: {
+    name: 'Cảng Container',
+    threat: 'Ba lối giữa các dãy container, dễ bị chặn đầu',
+    boon: 'Nhiều đường về kho, vòng ra sau container để cắt đuôi',
     plan: [line(220)],
     hills: [[0, 0], [1, 0]],
     crates: [],

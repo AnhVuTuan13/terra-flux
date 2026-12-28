@@ -129,7 +129,7 @@ export class Hub {
         let code: string;
         do code = Array.from({ length: 4 }, letter).join('');
         while (rooms.has(code));
-        to = new Room(code, { ...life, practice: m.practice, bots: m.practice ? m.bots : 0, name: m.room, pass: m.pass, map: m.map, rule: m.rule, maps: m.maps });
+        to = new Room(code, { ...life, practice: m.practice, bots: m.practice ? m.bots : 0, name: m.room, pass: m.pass, map: m.map, yard: m.yard, rule: m.rule, maps: m.maps });
         rooms.set(code, to);
       }
       room = to;

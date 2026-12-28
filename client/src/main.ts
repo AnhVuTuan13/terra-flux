@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { boxNear, CARRIED, depotX, HAUL, haulLeft, haulWinner, loadOf, WAITING, BLOCKS } from '../../shared/haul.ts';
+import { boxNear, CARRIED, depotX, HAUL, haulLeft, haulWinner, loadOf, WAITING, yardOf } from '../../shared/haul.ts';
 import { weatherAt, windAt } from '../../shared/hazards.ts';
-import { MAP_GROUPS, MAP_IDS, type MapId, type MapPick } from '../../shared/maps.ts';
+import { isYard, MAP_GROUPS, MAP_IDS, YARD_IDS, type MapId, type MapPick, type YardPick } from '../../shared/maps.ts';
 import { carsOf, cupTable, DRIVER_IDS, fair, GEAR_IDS, KART_IDS, KIT_IDS, MODES, MOODS, PLACE_POINTS, RULES, STAGES, teamScores, type Look, type Mode, type RoomRow, type Rule } from '../../shared/net.ts';
 import { BEE, BRAKE, deadline, DRIFT, DT, GAS, hookTarget, LAPS, nextCull, order, retired, settled, speedOf, timeUp, WALL, type World } from '../../shared/sim.ts';
 import type { Track } from '../../shared/track.ts';
@@ -120,7 +120,8 @@ nameBox.value = localStorage.getItem('tf-name') ?? '';
 nameBox.placeholder = 'Tay đua';
 let shown: Kart | null = null;
 function stand(): void {
-  const p = T.pointAt(T.field ? 64 : 12);
+  // Ở cảng thì đứng giữa bãi hàng, để camera không nằm đè lên container.
+  const p = T.pointAt(T.id === 'cang' ? 96 : T.field ? 64 : 12);
   shown?.root.position.set(p.x, p.y, p.z);
 }
 function wear(next: Look): void {
@@ -237,7 +238,21 @@ $('more').onclick = () => setBots(Math.max(bots, RULES[rule].teams - 1) + 1);
 // ---------- Bản đồ ----------
 let place = (localStorage.getItem('tf-map') as MapPick | null) ?? 'xuan';
 if (place !== 'any' && !MAP_IDS.includes(place)) place = 'xuan';
+/** Sân của Tranh hàng, nhớ riêng với bản đồ đua. */
+let yard: YardPick = 'san';
+const oldYard = localStorage.getItem('tf-yard');
+if (oldYard === 'any' || isYard(oldYard)) yard = oldYard;
 const mapBox = $<HTMLDialogElement>('maps');
+/** Một ô trong bảng chọn. */
+function pickCard<T extends MapPick | YardPick>(id: T, now: T, done: (m: T) => void): HTMLButtonElement {
+  const b = mapCard(id);
+  b.setAttribute('aria-pressed', String(id === now));
+  b.onclick = () => {
+    mapBox.close();
+    done(id);
+  };
+  return b;
+}
 /** Bảng chọn bản đồ dùng chung cho trang đầu, lúc tạo phòng và trong phòng chờ. */
 function chooseMap(now: MapPick, done: (m: MapPick) => void, stage?: { n: number; all: (maps: MapPick[]) => void }): void {
   $('maps-l').textContent = stage ? `Bản đồ chặng ${stage.n}` : 'Chọn bản đồ';
@@ -254,15 +269,7 @@ function chooseMap(now: MapPick, done: (m: MapPick) => void, stage?: { n: number
       return b;
     }),
   );
-  const card = (id: MapPick): HTMLButtonElement => {
-    const b = mapCard(id);
-    b.setAttribute('aria-pressed', String(id === now));
-    b.onclick = () => {
-      mapBox.close();
-      done(id);
-    };
-    return b;
-  };
+  const card = (id: MapPick): HTMLButtonElement => pickCard(id, now, done);
   $('mapgrid').replaceChildren(
     ...MAP_GROUPS.flatMap((g) => {
       const h = document.createElement('h3');
@@ -273,6 +280,12 @@ function chooseMap(now: MapPick, done: (m: MapPick) => void, stage?: { n: number
     }),
     card('any'),
   );
+  mapBox.showModal();
+}
+function chooseYard(now: YardPick, done: (m: YardPick) => void): void {
+  $('maps-l').textContent = 'Chọn sân';
+  $('sets').hidden = true;
+  $('mapgrid').replaceChildren(...([...YARD_IDS, 'any'] as const).map((id) => pickCard<YardPick>(id, now, done)));
   mapBox.showModal();
 }
 /** Vẽ bốn ô chặng. Chọn bản đồ đang nằm ở ô khác thì hai ô đổi chỗ, nên không bao giờ trùng. */
@@ -336,11 +349,10 @@ function setRule(r: Rule): void {
   setBots(bots);
   showPlace();
 }
-/** Thẻ bản đồ ở trang đầu và cảnh phía sau; Cargo Clash chỉ có một sân nên không cho chọn. */
+/** Thẻ bản đồ ở trang đầu và cảnh phía sau. */
 function showPlace(): void {
-  const m = rule === 'cargo' ? 'san' : place;
+  const m = rule === 'cargo' ? yard : place;
   $('mapnow').replaceChildren(...mapCard(m).childNodes);
-  $<HTMLButtonElement>('mapnow').disabled = rule === 'cargo';
   if (up && m !== 'any') void visit(m);
 }
 $('rulenow').onclick = () => chooseRule(rule, setRule);
@@ -351,18 +363,23 @@ function setPlace(m: MapPick): void {
   localStorage.setItem('tf-map', m);
   showPlace();
 }
-$('mapnow').onclick = () => chooseMap(place, setPlace);
+function setYard(m: YardPick): void {
+  yard = m;
+  localStorage.setItem('tf-yard', m);
+  showPlace();
+}
+$('mapnow').onclick = () => (rule === 'cargo' ? chooseYard(yard, setYard) : chooseMap(place, setPlace));
 $('mapx').onclick = () => mapBox.close();
 
 // ---------- Vào trận, vào phòng ----------
-function enter(extra: { join?: string; pass?: string; room?: string; map?: MapPick; practice?: boolean; bots?: number; rule?: Rule; maps?: MapPick[] }): void {
+function enter(extra: { join?: string; pass?: string; room?: string; map?: MapPick; yard?: YardPick; practice?: boolean; bots?: number; rule?: Rule; maps?: MapPick[] }): void {
   sound.wake();
   note('');
   const name = nameBox.value.trim();
   localStorage.setItem('tf-name', name);
   link.open({ t: 'hello', name: name || 'Tay đua', ...look, loads: true, ...extra });
 }
-$('solo').onclick = () => enter({ practice: true, bots, map: place, rule, maps: four });
+$('solo').onclick = () => enter({ practice: true, bots, map: place, yard, rule, maps: four });
 
 const makeBox = $<HTMLDialogElement>('make');
 $('create').onclick = () => {
@@ -374,7 +391,7 @@ $<HTMLFormElement>('makef').onsubmit = (e) => {
   e.preventDefault();
   makeBox.close();
   const room = $<HTMLInputElement>('rname');
-  enter({ room: room.value.trim() || room.placeholder, pass: $<HTMLInputElement>('rpass').value.trim(), map: place, rule, maps: four });
+  enter({ room: room.value.trim() || room.placeholder, pass: $<HTMLInputElement>('rpass').value.trim(), map: place, yard, rule, maps: four });
 };
 
 const passBox = $<HTMLDialogElement>('ask');
@@ -456,7 +473,7 @@ function listRooms(list: RoomRow[]): void {
       lock.append(r.locked ? 'Có mật khẩu' : 'Vào tự do');
       lock.classList.toggle('free', !r.locked);
       const info = document.createElement('small');
-      info.textContent = [r.rule && r.rule !== 'race' && RULES[r.rule].label, r.rule === 'cup' ? `${STAGES} bản đồ` : r.rule === 'cargo' ? '' : mapName(r.pick), MODES[r.mode].label].filter(Boolean).join(' · ');
+      info.textContent = [r.rule && r.rule !== 'race' && RULES[r.rule].label, r.rule === 'cup' ? `${STAGES} bản đồ` : mapName(r.rule === 'cargo' ? (r.yard ?? 'san') : r.pick), MODES[r.mode].label].filter(Boolean).join(' · ');
       const seats = document.createElement('em');
       seats.textContent = `${r.people}/${r.max}`;
       const time = document.createElement('small');
@@ -642,15 +659,17 @@ link.onRoom = () => {
   const spare = r.seats.length - people - machines;
   // Phía sau phòng chờ là cảnh của bản đồ sắp đua.
   const cargo = r.rule === 'cargo';
-  const first = cargo ? 'san' : r.rule === 'cup' ? r.maps[0]! : r.pick;
+  // Máy chủ bản cũ chưa có chọn sân.
+  const ground = r.yard ?? 'san';
+  const first = cargo ? ground : r.rule === 'cup' ? r.maps[0]! : r.pick;
   if (first !== 'any') void visit(first);
   closeAt = performance.now() + r.left * 1000;
   $('lleft').textContent = clock(r.left);
   $('lname').textContent = r.name;
   $('llock').hidden = !r.locked;
-  $('lmap').replaceChildren(...mapCard(cargo ? 'san' : r.pick).childNodes);
-  $<HTMLButtonElement>('lmap').disabled = !host || cargo;
-  $('lmap').onclick = () => chooseMap(r.pick, (map) => link.say({ t: 'map', map }));
+  $('lmap').replaceChildren(...mapCard(cargo ? ground : r.pick).childNodes);
+  $<HTMLButtonElement>('lmap').disabled = !host || (cargo && !r.yard);
+  $('lmap').onclick = () => (cargo ? chooseYard(ground, (to) => link.say({ t: 'yard', yard: to })) : chooseMap(r.pick, (map) => link.say({ t: 'map', map })));
   $('lrule').classList.toggle('slim', r.rule === 'cup');
   $('lmap').hidden = r.rule === 'cup';
   $('lstages').hidden = r.rule !== 'cup';
@@ -791,7 +810,13 @@ function drawField(w: World, me: number): void {
   map.roundRect(100 - HAUL.halfZ * k, 150 - HAUL.halfX * k, HAUL.halfZ * 2 * k, HAUL.halfX * 2 * k, 10);
   map.fill();
   map.stroke();
-  for (const [x, z] of BLOCKS) dot(x, z, HAUL.blockR * k, '#ffffff88');
+  const { posts, stacks } = yardOf(w);
+  for (const [x, z, r] of posts) dot(x, z, r * k, '#ffffff88');
+  map.fillStyle = '#ffffff88';
+  for (const [x, z, hx, hz] of stacks) {
+    const [a, b] = at(x, z);
+    map.fillRect(a - hz * k, b - hx * k, hz * 2 * k, hx * 2 * k);
+  }
   for (const team of [0, 1]) dot(depotX(team), 0, HAUL.depotR * k + 3, css(TEAM_COLORS[team]!), '#fff');
   for (const b of w.haul!.boxes) {
     if (b.state === CARRIED || (b.state === WAITING && b.spot < 0)) continue;
@@ -928,7 +953,7 @@ const remain = (w: World): number => {
   return Number.isFinite(left) ? Math.max(0, Math.ceil(left / 60)) : 0;
 };
 
-/** Bảng điểm và đồng hồ của Cargo Clash; đội mình luôn ở bên trái. */
+/** Bảng điểm và đồng hồ của Tranh hàng; đội mình luôn ở bên trái. */
 let sums = '';
 function scoreboard(w: World, me: number): void {
   const h = w.haul!;
@@ -1275,8 +1300,8 @@ async function prepare(): Promise<void> {
   const room = link.room!;
   const mine = ++prep;
   const here = (): boolean => mine === prep && !!link.room?.racing && link.room.race === room.race && !!link.world;
-  const cargo = room.map === 'san';
-  const open = (): void => loading.show(cargo ? RULES.cargo.label : mapName(room.map), cargo);
+  const cargo = isYard(room.map);
+  const open = (): void => loading.show(mapName(room.map), cargo);
   goal = room.map;
   still++;
   document.body.classList.toggle('hauling', cargo);
@@ -1286,7 +1311,7 @@ async function prepare(): Promise<void> {
   const timer = scenery.T.id === goal ? window.setTimeout(open, 300) : (open(), 0);
   try {
     const song = sound.music.level ? sound.music.load(raceSong(room.map, room.seats.length)) : null;
-    loading.step(0.2, cargo ? 'Dựng sân kho hàng' : 'Dựng đường đua');
+    loading.step(0.2, cargo ? 'Dựng sân' : 'Dựng đường đua');
     await paint();
     if (!here()) return;
     travel(room.map);
@@ -1405,7 +1430,7 @@ async function open(): Promise<void> {
   still++;
   loading.step(0.45, 'Dựng bản đồ');
   await paint();
-  goal = rule === 'cargo' ? 'san' : place === 'any' ? 'xuan' : place;
+  goal = rule === 'cargo' ? (yard === 'any' ? 'san' : yard) : place === 'any' ? 'xuan' : place;
   travel(goal);
   wear(look);
   loading.step(0.7, 'Chuẩn bị hình ảnh');

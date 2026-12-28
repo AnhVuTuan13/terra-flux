@@ -1,6 +1,6 @@
-# TERRA-FLUX: Cargo Clash (Đại chiến vận chuyển)
+# TERRA-FLUX: Tranh hàng
 
-Bản đã duyệt lại từ tài liệu "CARGO CLASH", đối chiếu với code. **Trạng thái: bản thử đã chơi được, chưa có vật phẩm.** **Mọi con số là giá trị cho bản thử, chưa con số nào là chính thức.** Số nào qua chơi thử mà giữ lại thì ghi "đã chốt" ngay cạnh nó; đừng chỉnh chỉ vì một vài trận. Trong code, các số này là `HAUL` ở `shared/haul.ts`; máy lái ở `shared/haulbot.ts`, hình và tiếng ở `client/src/cargo.ts`, sân ở `client/src/arena.ts`.
+Bản đã duyệt lại từ tài liệu "CARGO CLASH", đối chiếu với code. **Trạng thái: bản thử đã chơi được, chưa có vật phẩm.** **Mọi con số là giá trị cho bản thử, chưa con số nào là chính thức.** Số nào qua chơi thử mà giữ lại thì ghi "đã chốt" ngay cạnh nó; đừng chỉnh chỉ vì một vài trận. Trong code, các số này là `HAUL` ở `shared/haul.ts`; máy lái ở `shared/haulbot.ts`, hình và tiếng ở `client/src/cargo.ts`, tìm đường của máy lái ở `shared/way.ts`. Hình từng sân là `YARDS` ở `shared/haul.ts`, cảnh ở `client/src/arena.ts`.
 
 Hai đội lái xe tự do trong một sân mở, móc hàng ở giữa sân chở về kho mình. Hết giờ, đội nhiều điểm hơn thắng. Không có vòng đua, không có vạch đích.
 
@@ -37,7 +37,7 @@ Hai đội lái xe tự do trong một sân mở, móc hàng ở giữa sân ch�
 
   Hai người bạn vẫn chọn được 4v4 với 6 máy.
 - Người mới vào phòng được xếp vào đội đang ít người thật hơn, sau đó tự đổi chỗ được. Hai người muốn cùng đội đấu với máy thì chỉ cần đổi chỗ.
-- Đang chọn Cargo Clash thì nút Đơn lẻ mờ đi. Đổi về chế độ đua thì Đội 2 lại có 8 chỗ.
+- Đang chọn Tranh hàng thì nút Đơn lẻ mờ đi. Đổi về chế độ đua thì Đội 2 lại có 8 chỗ.
 - Bắt đầu trận thì máy tự ngồi vào mọi chỗ trống, nên hai đội luôn đủ xe.
 - Chơi một mình: 2v2, một máy cùng đội và hai máy đối thủ; ô chọn số máy ở trang đầu ẩn đi.
 - Người rời trận hoặc rớt mạng quá 60 giây: máy lái thay tới hết trận. Vào muộn thì ngồi xem như các chế độ khác.
@@ -55,6 +55,8 @@ Hai đội lái xe tự do trong một sân mở, móc hàng ở giữa sân ch�
 
 ## Sân
 
+Có hai sân: **Sân kho hàng** (`san`) và **Cảng Container** (`cang`). Chủ phòng chọn ở ô bản đồ, hoặc để ngẫu nhiên; ngẫu nhiên thì không ra lại sân vừa chơi. Sân được nhớ riêng với bản đồ đua. Hai sân chỉ khác vật cản, cảnh và nhạc; cỡ sân, kho, điểm ra hàng, chỗ xuất phát và luật giống hệt nhau.
+
 Sân phẳng 220 × 130 m, rào kín, đối xứng hai bên. Dài là trục nối hai kho.
 
 Tọa độ tính bằng mét, gốc ở giữa sân. X là chiều dài, từ −110 tới 110; Z là chiều rộng, từ −65 tới 65 (trong code, Y là chiều cao).
@@ -62,7 +64,8 @@ Tọa độ tính bằng mét, gốc ở giữa sân. X là chiều dài, từ �
 | Vật | Tọa độ (X, Z) |
 |---|---|
 | Kho, bán kính 9 m | (±85, 0) |
-| Khối cản, bán kính 6 m | (±45, ±30) |
+| Sân kho hàng: 4 bồn cây tròn, bán kính 6 m | (±45, ±30) |
+| Cảng Container: 8 dãy container 26 × 10 m, cao 1,7 m | (±41, ±12) và (±41, ±36) |
 | 12 điểm ra hàng | X là −16, 0, 16; Z là −36, −12, 12, 36 |
 | Xuất phát 2v2 | X ±70; Z là −4, 4 |
 | Xuất phát 3v3 | X ±70; Z là −8, 0, 8 |
@@ -70,8 +73,17 @@ Tọa độ tính bằng mét, gốc ở giữa sân. X là chiều dài, từ �
 
 - Hai đội quay mặt vào giữa sân.
 - Sau kho còn 16 m trống để xe giao xong không đâm rào.
-- Mọi điểm ra hàng và chỗ xuất phát cách khối cản ít nhất 23 m. Khối tròn để xe trượt qua, không kẹt góc.
+- Cảng có mỗi bên 5 lối về kho: lối giữa và hai lối cạnh rộng 14 m, hai lối sát rào rộng 24 m. Container thấp hơn camera để không che hàng.
+- Vật cản cách điểm ra hàng và chỗ xuất phát hơn 6 m, cách nhau và cách rào ít nhất 14 m. Xe tì vào thì tự xoay dọc theo mặt vật, không kẹt.
 - Chưa có dốc, cầu, vực.
+
+### Thêm sân mới
+
+1. Thêm mã vào `YARD_IDS` và tên vào `MAPS` ở `shared/maps.ts`, hình sân vào `YARDS` ở `shared/haul.ts`. Có vật cản tròn (`posts`) và chữ nhật (`stacks`); va chạm, chỗ hàng rơi, đường đi của máy lái, bản đồ nhỏ và ảnh chọn sân tự theo đó.
+2. Thêm màu ở `client/src/themes.ts`, nhạc ở `client/src/music.ts`, cảnh riêng ở `client/src/arena.ts`.
+3. `npm test` tự kiểm sân mới: đối xứng, khe đủ rộng, chỗ ra hàng thoáng, máy lái tới được mọi nơi và không kẹt.
+
+Dự kiến tiếp theo: Trạm băng tuyết, Kho rừng nhiệt đới, Nhà máy Flux. Nhạc cho Kho rừng đã chọn là [Chee Zee Jungle](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100684), Kevin MacLeod, dài 2:42; giấy phép CC BY 4.0 nên **bắt buộc hiện dòng ghi công trong game**.
 
 ## Hàng
 
@@ -145,7 +157,7 @@ Hàng rơi văng 4 m theo hướng bị đẩy, luôn nằm trong sân, ngoài k
 
 Vật phẩm **chưa có ở bản thử**, thêm ở giai đoạn 2. Hộp quà nằm ngoài dải hàng, hai bên đối xứng; mọi món ra đều nhau.
 
-| Vật phẩm | Trong Cargo Clash |
+| Vật phẩm | Trong Tranh hàng |
 |---|---|
 | Bình phóng | Như cũ, vẫn chịu giới hạn tốc độ khi chở |
 | Khiên | Như cũ, đỡ thêm cú va làm rơi hàng |
@@ -158,14 +170,15 @@ Vật phẩm **chưa có ở bản thử**, thêm ở giai đoạn 2. Hộp quà
 ## Bot
 
 - Chọn kiện theo điểm chia cho thời gian dự kiến, gồm chạy tới kiện và chở về kho với tốc độ khi chở. Hai bot cùng đội không nhắm một kiện.
-- Đang chở thì về kho, lách khối cản và xe đối phương.
+- Đi theo đường ngắn nhất quanh vật cản và kho đối phương, kể cả khi đuổi xe khác.
+- Đang chở thì về kho, lách xe đối phương.
 - Thấy xe đối phương chở hàng ở gần thì một phần bot lao vào va; mỗi đội tối đa một nửa số xe làm việc này.
 - Kẹt quá 1,5 giây thì lùi rồi quay đầu.
 - Tay lái chênh nhau theo từng bot như hiện nay, không tăng tốc độ lén.
 
 ## Giao diện
 
-- Thêm một thẻ trong bảng Chế độ. Ô bản đồ hiện sân đấu, không cho chọn đường đua.
+- Thêm một thẻ trong bảng Chế độ. Ô bản đồ hiện sân đấu, bấm vào để chọn sân.
 - Đầu trận: "Móc hàng ở giữa sân, chở về kho đội mình".
 - HUD thay số vòng và hạng bằng điểm hai đội và đồng hồ.
 - Mũi tên trên xe: chưa chở thì chỉ kiện gần nhất, đang chở thì chỉ kho. Kho có cột sáng màu đội.
@@ -178,7 +191,8 @@ Vật phẩm **chưa có ở bản thử**, thêm ở giai đoạn 2. Hộp quà
 | Lúc | Nhạc |
 |---|---|
 | Phòng chờ, đếm ngược | `playful` như hiện nay |
-| Cả trận, cả hiệp phụ | [Cartoon Chase](https://pixabay.com/music/cartoons-cartoon-chase-295741/), Echo_Media, dài 2:06, tự lặp |
+| Cả trận ở Cảng Container | [Buccaneer](https://pixabay.com/music/upbeat-buccaneer-swashbuckler-pirate-instrumental-high-seas-adventure-132858/), melodyayresgriffiths, dài 3:43, tự lặp; tệp `port.mp3` |
+| Cả trận ở Sân kho hàng, cả hiệp phụ | [Cartoon Chase](https://pixabay.com/music/cartoons-cartoon-chase-295741/), Echo_Media, dài 2:06, tự lặp |
 | Thắng / thua / hòa | `winner` / `vodevil` / `level` như hiện nay |
 
 - **Nguồn phát (đã chốt):** tệp `client/public/music/cargo.mp3`, đưa lên Cloudflare cùng các bài khác, không stream từ Pixabay. Tệp không vào git. Thiếu tệp thì trận im nhạc, game vẫn chạy.
@@ -240,13 +254,18 @@ Cả trận:
 
 ## Máy đấu máy trong game thật
 
-Đo bằng luật và máy lái thật, 40 trận 2v2, 20 trận 3v3, 20 trận 4v4. Người thật chơi sẽ khác.
+Đo bằng luật và máy lái thật, 40 trận 2v2, 24 trận 3v3, 24 trận 4v4 mỗi sân. Người thật chơi sẽ khác.
 
-| | Điểm mỗi đội một phút | Một chuyến | Rơi một phút | Kiện nặng góp | Đội xanh thắng |
-|---|---|---|---|---|---|
-| 2v2 | 10,5 | 4,4 giây | 2,4 | 37% điểm | 23/40 |
-| 3v3 | 14,3 | 4,3 giây | 4,5 | 33% điểm | 11/20 |
-| 4v4 | 17 | 4,2 giây | 7,9 | 28% điểm | 11/20 |
+| | Điểm mỗi đội một phút | Một chuyến | Rơi một phút | Kiện nặng góp |
+|---|---|---|---|---|
+| Sân kho hàng 2v2 | 10,5 | 4,5 giây | 2,5 | 37% điểm |
+| Sân kho hàng 3v3 | 14,1 | 4,3 giây | 4,8 | 31% điểm |
+| Sân kho hàng 4v4 | 16,9 | 4,2 giây | 8,4 | 28% điểm |
+| Cảng 2v2 | 8,8 | 5,2 giây | 3,3 | 36% điểm |
+| Cảng 3v3 | 11,7 | 5,2 giây | 5,8 | 29% điểm |
+| Cảng 4v4 | 14,2 | 5,0 giây | 9,3 | 28% điểm |
+
+Hai bên cân nhau: 200 trận 2v2 với tay lái ngang nhau, đội xanh thắng 113 ở Sân kho hàng và 99 ở Cảng. Ở Cảng, máy chở hàng qua lối giữa 40%, hai lối cạnh 44%, hai lối sát rào 16%.
 
 ## Các con số lấy từ đâu
 

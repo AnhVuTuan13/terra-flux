@@ -1,5 +1,5 @@
 import { think } from '../shared/bot.ts';
-import { MAP_IDS, type MapId, type MapPick, type RaceMap } from '../shared/maps.ts';
+import { isYard, MAP_IDS, YARD_IDS, type MapId, type MapPick, type RaceMap, type YardPick } from '../shared/maps.ts';
 import { carsOf, DRIVER_IDS, fair, fitMode, GEAR_IDS, KART_IDS, KIT_IDS, MODES, MOODS, NAME_MAX, pack, PASS_MAX, ROOM_NAME_MAX, RULES, STAGES, teamOf, type ClientMsg, type Cup, type Look, type Mode, type RoomInfo, type RoomRow, type Rule, type Seat, type ServerMsg } from '../shared/net.ts';
 import { createWorld, CULL, cull, order, retire, retired, settleCargo, settled, step, timeUp, type World } from '../shared/sim.ts';
 
@@ -53,6 +53,7 @@ export interface RoomOptions {
   name?: string;
   pass?: string;
   map?: MapPick;
+  yard?: YardPick;
   practice?: boolean;
   bots?: number;
   rule?: Rule;
@@ -76,6 +77,7 @@ export class Room {
   readonly name: string;
   private readonly opt: RoomOptions;
   private pick: MapPick;
+  private yard: YardPick;
   private map: MapId = 'xuan';
   /** Lúc phòng bắt đầu trống hoặc bắt đầu chờ; 0 là đang đua. */
   private since = performance.now();
@@ -93,6 +95,7 @@ export class Room {
     this.opt = opt;
     this.name = opt.name || `Phòng ${code}`;
     this.pick = opt.map ?? 'xuan';
+    this.yard = opt.yard ?? 'san';
     this.rule = opt.rule ?? 'race';
     this.mode = fitMode(this.rule, this.mode, 1);
     this.maps = opt.maps ?? Array.from({ length: STAGES }, () => 'any' as const);
@@ -127,7 +130,7 @@ export class Room {
   row(): RoomRow | null {
     if (this.opt.practice) return null;
     const racing = !!this.world && !this.finished();
-    return { code: this.code, name: this.name, locked: !!this.opt.pass, mode: this.mode, rule: this.rule, pick: this.pick, people: this.players.length, max: this.cars, racing, left: racing ? 0 : this.seconds() };
+    return { code: this.code, name: this.name, locked: !!this.opt.pass, mode: this.mode, rule: this.rule, pick: this.pick, yard: this.yard, people: this.players.length, max: this.cars, racing, left: racing ? 0 : this.seconds() };
   }
   private seconds(): number {
     const v = this.left();
@@ -164,7 +167,7 @@ export class Room {
       const c = this.world.cars[p.car]!;
       seat.away = false;
       if (this.cup || (this.world.haul && !this.world.haul.over)) {
-        // Giải đấu và Cargo Clash: máy lái thay tới hết để đội không thiếu xe, điểm giữ nguyên.
+        // Giải đấu và Tranh hàng: máy lái thay tới hết để đội không thiếu xe, điểm giữ nguyên.
         seat.kind = 'bot';
         seat.name += ' (máy)';
       } else {
@@ -254,6 +257,10 @@ export class Room {
     }
     if (m.t === 'map' && host && (!this.world || this.finished())) {
       this.pick = m.map;
+      return this.tell();
+    }
+    if (m.t === 'yard' && host && (!this.world || this.finished())) {
+      this.yard = m.yard;
       return this.tell();
     }
     if (this.world) return;
@@ -358,16 +365,20 @@ export class Room {
       next.stage++;
       next.next = 0;
     } else {
-      // Cargo Clash thì máy ngồi vào mọi chỗ trống, hai đội luôn đủ xe.
+      // Tranh hàng thì máy ngồi vào mọi chỗ trống, hai đội luôn đủ xe.
       const grid = this.seats().flatMap((s): Seat[] => (s.kind !== 'none' ? [s] : this.rule === 'cargo' ? [{ ...s, kind: 'bot' }] : []));
       if (new Set(grid.map((s) => s.team)).size < RULES[this.rule].teams) return;
       this.grid = grid;
       this.cup = this.rule === 'cup' ? { maps: this.draw(), stage: 0, ranks: [], next: 0 } : null;
     }
     this.race++;
-    const others = MAP_IDS.filter((m) => m !== this.map || this.race === 1);
+    // Ngẫu nhiên thì không ra lại bản đồ vừa chơi.
+    const any = <T extends MapId>(all: readonly T[]): T => {
+      const others = all.filter((m) => m !== this.map || this.race === 1);
+      return others[Math.floor(Math.random() * others.length)]!;
+    };
     this.held = 0;
-    this.map = this.rule === 'cargo' ? 'san' : this.cup ? this.cup.maps[this.cup.stage]! : this.pick === 'any' ? others[Math.floor(Math.random() * others.length)]! : this.pick;
+    this.map = this.rule === 'cargo' ? (this.yard === 'any' ? any(YARD_IDS) : this.yard) : this.cup ? this.cup.maps[this.cup.stage]! : this.pick === 'any' ? any(MAP_IDS) : this.pick;
     this.world = createWorld(this.grid.map((s) => s.team), this.map, this.rule === 'out' ? CULL : 0);
     this.since = 0;
     for (const p of this.players) {
@@ -384,7 +395,7 @@ export class Room {
     return this.maps.map((m) => (m === 'any' ? left.splice(Math.floor(Math.random() * left.length), 1)[0]! : m));
   }
 
-  /** Chỗ trống đầu tiên; hết chỗ trống thì lấy chỗ của máy. Cargo Clash thì vào đội đang ít người hơn. */
+  /** Chỗ trống đầu tiên; hết chỗ trống thì lấy chỗ của máy. Tranh hàng thì vào đội đang ít người hơn. */
   private free(): number {
     const open = Array.from({ length: this.cars }, (_, i) => i).filter((i) => !this.players.some((q) => q.slot === i));
     const crowd = (i: number): number => this.players.filter((q) => q.slot >= 0 && q.slot < this.cars && teamOf(this.mode, q.slot) === teamOf(this.mode, i)).length;
@@ -416,7 +427,7 @@ export class Room {
     const watch = this.world ? this.players.filter((p) => p.car < 0 && !p.away).map((p) => p.name) : [];
     for (const p of this.players) {
       if (p.away) continue;
-      const room: RoomInfo = { code: this.opt.practice ? '' : this.code, name: this.name, pick: this.pick, map: this.map, locked: !!this.opt.pass, left: this.seconds(), mode: this.mode, rule: this.rule, maps: this.maps, cup: this.cup, seats, you: this.at(p), host: host !== p && this.at(host) < 0 ? -2 : this.at(host), watch, racing: !!this.world, race: this.race };
+      const room: RoomInfo = { code: this.opt.practice ? '' : this.code, name: this.name, pick: this.pick, yard: this.yard, map: this.map, locked: !!this.opt.pass, left: this.seconds(), mode: this.mode, rule: this.rule, maps: this.maps, cup: this.cup, seats, you: this.at(p), host: host !== p && this.at(host) < 0 ? -2 : this.at(host), watch, racing: !!this.world, race: this.race };
       p.send({ t: 'room', room });
     }
   }
@@ -433,6 +444,7 @@ export function parse(raw: string): ClientMsg | null {
   if (typeof m !== 'object' || m === null) return null;
   const text = (v: unknown, max: number): string => (typeof v === 'string' ? v.replace(/[\p{C}]/gu, '').trim().slice(0, max) : '');
   const place = (v: unknown): v is MapPick => v === 'any' || MAP_IDS.includes(v as RaceMap);
+  const yard = (v: unknown): v is YardPick => v === 'any' || isYard(v);
   const rule = (v: unknown): v is Rule => typeof v === 'string' && Object.hasOwn(RULES, v);
   const four = (v: unknown): v is MapPick[] => Array.isArray(v) && v.every(place) && fair(v);
   const int = (v: unknown, max: number): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
@@ -456,6 +468,7 @@ export function parse(raw: string): ClientMsg | null {
         ...(pass && { pass }),
         ...(room && { room }),
         ...(place(m.map) && { map: m.map }),
+        ...(yard(m.yard) && { yard: m.yard }),
         ...(rule(m.rule) && { rule: m.rule }),
         ...(four(m.maps) && { maps: m.maps }),
         ...(m.loads === true && { loads: true }),
@@ -467,6 +480,8 @@ export function parse(raw: string): ClientMsg | null {
       return typeof m.mode === 'string' && Object.hasOwn(MODES, m.mode) ? { t: 'mode', mode: m.mode as Mode } : null;
     case 'map':
       return place(m.map) ? { t: 'map', map: m.map } : null;
+    case 'yard':
+      return yard(m.yard) ? { t: 'yard', yard: m.yard } : null;
     case 'rule':
       return rule(m.rule) ? { t: 'rule', rule: m.rule } : null;
     case 'maps':

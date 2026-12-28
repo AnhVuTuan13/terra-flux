@@ -13,7 +13,7 @@
 - Nhánh rẽ mặt đất (đồi núi, rừng): hẹp, tốc độ bị giới hạn nhưng ngắn hơn; bám sát mép đường ở miệng nhánh thì vào.
 - Băng có cảm giác lái riêng: ga, phanh yếu, đầu xe quay chậm; phải drift mới ôm được cua.
 - Cân bằng Flux: drift thường ×1, trong mưa và trên băng ×2. Lì xì cho 10 đến 50 Flux tùy vận may. Các lợi thế không cộng dồn vô hạn: có trần Flux mỗi giây và trần tốc độ.
-- Bốn chế độ: Đua thường, Giải đấu, Loại dần ghép được với mọi kiểu chia đội; Cargo Clash luôn đúng hai đội. Luật ở [CHE-DO-CHOI.md](CHE-DO-CHOI.md).
+- Bốn chế độ: Đua thường, Giải đấu, Loại dần ghép được với mọi kiểu chia đội; Tranh hàng luôn đúng hai đội. Luật ở [CHE-DO-CHOI.md](CHE-DO-CHOI.md).
 - Có danh sách phòng, phòng có thể đặt mật khẩu. Phòng trống giữ 3 phút, phòng chờ giữ 10 phút.
 - Rớt mạng thì tự vào lại đúng xe: máy lái tạm, giữ chỗ 60 giây khi đua và 20 giây ở phòng chờ; đua một mình thì trận dừng đợi.
 - Đồ nhặt từ hộp quà trên đường, giống các game đua thú; cân bằng theo vị trí đang đua.

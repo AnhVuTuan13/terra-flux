@@ -55,7 +55,7 @@ interface Look {
   age: number;
 }
 
-/** Hàng, mũi tên chỉ đường, tiếng và hiệu ứng của Cargo Clash. */
+/** Hàng, mũi tên chỉ đường, tiếng và hiệu ứng của Tranh hàng. */
 export class CargoView {
   readonly root = new THREE.Group();
   /** Tin ngắn cho người đang chơi. */

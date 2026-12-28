@@ -157,7 +157,7 @@ summary { cursor: pointer; }
 .moods button { position: relative; flex: 1; padding: 0; font-size: 24px; line-height: 1; background: #fff; }
 .moods button b { position: absolute; left: 7px; top: 5px; font-size: 11px; opacity: .6; }
 #moods { right: 20px; top: 268px; gap: 6px; }
-/* Cargo Clash: điểm hai đội và đồng hồ. */
+/* Tranh hàng: điểm hai đội và đồng hồ. */
 #score { left: 50%; top: 10px; translate: -50% 0; display: flex; align-items: center; gap: 10px; font-weight: 900; text-shadow: none; font-variant-numeric: tabular-nums; }
 #score b { min-width: 76px; padding: 4px 14px; border-radius: 14px; border: 3px solid #fff; background: var(--t); font-size: 34px; line-height: 1.1; text-align: center; }
 #score time { min-width: 92px; padding: 4px 12px; border-radius: 12px; background: #17324acc; font-size: 26px; text-align: center; }

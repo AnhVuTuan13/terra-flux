@@ -1,6 +1,6 @@
 # TERRA-FLUX
 
-Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Chín con vật ngộ nghĩnh lái năm kiểu xe đồ chơi. Có mười ba bản đồ và bốn chế độ: Đua thường ba vòng, Giải đấu bốn chặng, Loại dần, Cargo Clash (hai đội chở hàng về kho).
+Game đua xe đối kháng 3D trên web, tối đa 8 người, chơi đơn hoặc theo đội. Mỗi trận có bao nhiêu máy là do người chơi chọn, không có máy nào cũng đua được. Chín con vật ngộ nghĩnh lái năm kiểu xe đồ chơi. Có mười ba bản đồ và bốn chế độ: Đua thường ba vòng, Giải đấu bốn chặng, Loại dần, Tranh hàng (hai đội chở hàng về kho).
 
 ## Chạy
 
@@ -145,7 +145,8 @@ Nhạc là tệp mp3 đặt ở `client/public/music/`, đúng tên trong bảng
 | `level.mp3` | [VICTORY _ LEVEL COMPLETE MUSIC 4](https://pixabay.com/music/happy-childrens-tunes-victory-level-complete-music-4-466090/), cartoon_music | Về nhì, ba; chạy một mình xong; đợi kết quả đội |
 | `vodevil.mp3` | [Vodevil](https://pixabay.com/music/comedy-vodevil-15550/), SergeQuadrado | Về cuối, đội thua |
 | `comedy.mp3` | [Funny Comedy Cartoon Background Music](https://pixabay.com/music/cartoons-funny-comedy-cartoon-background-music-340853/), ViacheslavStarostin | Từ hạng tư tới trước hạng cuối |
-| `cargo.mp3` | [Cartoon Chase](https://pixabay.com/music/cartoons-cartoon-chase-295741/), Echo_Media | Cargo Clash; nhanh hơn 6% ở 30 giây cuối |
+| `cargo.mp3` | [Cartoon Chase](https://pixabay.com/music/cartoons-cartoon-chase-295741/), Echo_Media | Tranh hàng ở Sân kho hàng; nhanh hơn 6% ở 30 giây cuối |
+| `port.mp3` | [Buccaneer](https://pixabay.com/music/upbeat-buccaneer-swashbuckler-pirate-instrumental-high-seas-adventure-132858/), melodyayresgriffiths | Tranh hàng ở Cảng Container; cũng nhanh hơn ở cuối trận |
 
 Pixabay cho dùng miễn phí trong game nhưng cấm phát tán lại nguyên bài, nên các tệp mp3 không đưa vào git. Hai bài `vodevil` và `comedy` có đăng ký Content ID: video quay màn hình có nhạc này có thể bị YouTube nhận bản quyền.
 

@@ -1,5 +1,7 @@
-import { BLOCKS, boxNear, CARRIED, depotX, HAUL, loadOf, LYING, WAITING, type Box } from './haul.ts';
+import { boxNear, CARRIED, depotX, HAUL, loadOf, LYING, WAITING, type Box } from './haul.ts';
+import type { YardId } from './maps.ts';
 import { angle, BOOST, BRAKE, DRIFT, GAS, HOOK, speedOf, type Car, type World } from './sim.ts';
+import { way } from './way.ts';
 
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
 const dice = (slot: number, t: number): number => {
@@ -67,27 +69,7 @@ export function jobs(w: World, team: number): Map<number, Aim> {
   return out;
 }
 
-/** Điểm cần nhắm để tới (x, z) mà không đâm khối cản hay kho đối phương. */
-function around(c: Car, x: number, z: number): [number, number] {
-  const dx = x - c.x;
-  const dz = z - c.z;
-  const far = Math.hypot(dx, dz) || 1;
-  const [ux, uz] = [dx / far, dz / far];
-  let best = Infinity;
-  let to: [number, number] = [x, z];
-  for (const [bx, bz, r] of [...BLOCKS.map(([a, b]) => [a, b, HAUL.blockR + 3.5] as const), [depotX(1 - c.team), 0, HAUL.depotR + 3] as const]) {
-    const along = (bx - c.x) * ux + (bz - c.z) * uz;
-    const off = (bx - c.x) * uz - (bz - c.z) * ux;
-    if (along < 0 || along > far + r || along > best || Math.abs(off) > r) continue;
-    best = along;
-    // Lách sang bên gần hơn.
-    const side = off > 0 ? -1 : 1;
-    to = [bx + uz * side * (r + 1.5), bz - ux * side * (r + 1.5)];
-  }
-  return to;
-}
-
-/** Máy lái cho Cargo Clash. skill 0..1. */
+/** Máy lái cho Tranh hàng. skill 0..1. */
 export function haulThink(w: World, slot: number, skill: number): void {
   const c = w.cars[slot]!;
   if (c.dead || c.done) return;
@@ -115,7 +97,10 @@ export function haulThink(w: World, slot: number, skill: number): void {
     return;
   }
 
-  let [x, z] = job.foe ? [job.x, job.z] : around(c, job.x, job.z);
+  // Điểm đón đầu có thể nằm trong vật cản; đối phương thì không, nên bị chắn thì chạy tới chỗ nó đang đứng.
+  const yard = w.map as YardId;
+  let [x, z] = way(yard, c.team, c, job.x, job.z);
+  if (job.foe && (x !== job.x || z !== job.z)) [x, z] = way(yard, c.team, c, job.foe.x, job.foe.z);
   if (load) {
     // Có xe đối phương chắn trước mặt thì tạt sang bên.
     for (const o of w.cars) {

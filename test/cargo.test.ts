@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { Room, parse, type Player } from '../server/room.ts';
 import { think } from '../shared/bot.ts';
-import { BLOCKS, boxNear, CARRIED, clearSpot, depotX, HAUL, haulLeft, haulWinner, loadOf, LYING, SPOTS, WAITING, type Box } from '../shared/haul.ts';
+import { boxNear, CARRIED, clearSpot, depotX, HAUL, haulLeft, haulWinner, loadOf, LYING, startAt, WAITING, YARDS, type Box } from '../shared/haul.ts';
 import { jobs } from '../shared/haulbot.ts';
+import { MAP_IDS, YARD_IDS, type YardId } from '../shared/maps.ts';
+import { way } from '../shared/way.ts';
 import { carsOf, fitMode, MODES, pack, unpack, type RoomInfo, type ServerMsg } from '../shared/net.ts';
 import { BRAKE, createWorld, GAS, HOOK, order, settleCargo, settled, speedOf, step, type World } from '../shared/sim.ts';
 
 /** Sân đã qua GO, xe đứng yên ở chỗ xuất phát, hàng dời hết ra xa (hai góc sân). */
-function field(n = 2): World {
-  const w = createWorld(Array.from({ length: 2 * n }, (_, i) => (i < n ? 0 : 1)), 'san');
+function field(n = 2, map: YardId = 'san'): World {
+  const w = createWorld(Array.from({ length: 2 * n }, (_, i) => (i < n ? 0 : 1)), map);
   w.tick = w.go + 1;
   w.haul!.boxes.forEach((b, i) => Object.assign(b, { state: LYING, x: -30 + i * 8, z: 60, at: w.tick, spot: -1 }));
   return w;
@@ -22,6 +24,15 @@ function run(w: World, ticks = 1): void {
     settleCargo(w);
   }
 }
+/** Khoảng cách từ một điểm tới vật cản gần nhất của sân; âm là nằm trong. */
+const gap = (map: YardId, x: number, z: number): number =>
+  Math.min(
+    ...YARDS[map].posts.map(([a, b, r]) => Math.hypot(x - a, z - b) - r),
+    ...YARDS[map].stacks.map(([a, b, hx, hz]) => {
+      const [p, q] = [Math.abs(x - a) - hx, Math.abs(z - b) - hz];
+      return p > 0 && q > 0 ? Math.hypot(p, q) : Math.max(p, q);
+    }),
+  );
 const give = (w: World, slot: number, box = 0, kind = 0): Box => Object.assign(w.haul!.boxes[box]!, { state: CARRIED, by: slot, at: w.tick - 60, kind });
 const press = (w: World, i: number, btn: number): void => void (w.cars[i]!.btn = btn);
 
@@ -141,20 +152,21 @@ describe('Rơi hàng', () => {
     expect(loadOf(w, 0)).toBeTruthy();
     expect([w.cars[0]!.shield, w.cars[0]!.safe]).toEqual([0, 40]);
   });
-  it('rơi ở đâu cũng móc được: trong sân, ngoài khối cản, ngoài hai kho', () => {
+  it.each(YARD_IDS)('rơi ở đâu cũng móc được: trong sân, ngoài vật cản, ngoài hai kho (%s)', (map) => {
     for (let x = -115; x <= 115; x += 5) {
       for (let z = -70; z <= 70; z += 5) {
-        const [a, b] = clearSpot(x, z);
+        const [a, b] = clearSpot(YARDS[map], x, z);
         expect(Math.abs(a)).toBeLessThanOrEqual(HAUL.halfX - 3);
         expect(Math.abs(b)).toBeLessThanOrEqual(HAUL.halfZ - 3);
-        for (const [p, q] of BLOCKS) expect(Math.hypot(a - p, b - q)).toBeGreaterThan(HAUL.blockR);
+        expect(gap(map, a, b)).toBeGreaterThan(1.2);
         for (const t of [0, 1]) expect(Math.hypot(a - depotX(t), b)).toBeGreaterThan(HAUL.depotR);
       }
     }
   });
-  it('va rào, va khối cản, bị kho đối phương đẩy ra đều không rơi và không được điểm', () => {
-    for (const [x, z, yaw] of [[95, 40, Math.PI / 2], [45, 15, 0], [70, 0, Math.PI / 2]] as const) {
-      const w = field();
+  it.each(YARD_IDS)('va rào, va vật cản, bị kho đối phương đẩy ra đều không rơi và không được điểm (%s)', (map) => {
+    for (const [x, z, yaw] of [[95, 40, Math.PI / 2], [45, 24, 0], [41, 24, Math.PI], [20, 14, Math.PI / 2], [70, 0, Math.PI / 2]] as const) {
+      if (gap(map, x, z) < 1.2) continue;
+      const w = field(2, map);
       put(w, 0, x, z, yaw, 28);
       give(w, 0);
       press(w, 0, GAS);
@@ -163,10 +175,47 @@ describe('Rơi hàng', () => {
         const c = w.cars[0]!;
         expect(Math.hypot(c.x - depotX(1), c.z)).toBeGreaterThan(HAUL.depotR);
         expect(Math.abs(c.x)).toBeLessThan(HAUL.halfX);
-        for (const [p, q] of BLOCKS) expect(Math.hypot(c.x - p, c.z - q)).toBeGreaterThan(HAUL.blockR);
+        expect(gap(map, c.x, c.z)).toBeGreaterThan(1);
       }
       expect(loadOf(w, 0)).toBeTruthy();
       expect(w.haul!.score).toEqual([0, 0]);
+    }
+  });
+});
+
+describe.each(YARD_IDS)('Hình sân %s', (map) => {
+  const { posts, stacks, spots } = YARDS[map];
+  it('hai nửa đối xứng, đủ 12 điểm ra hàng, bốn điểm đầu ở vạch giữa', () => {
+    expect(MAP_IDS).not.toContain(map);
+    for (const list of [posts, stacks, spots]) for (const [x, z, ...size] of list) expect(list).toContainEqual([x ? -x : 0, z, ...size]);
+    expect(spots.length).toBe(12);
+    expect(spots.slice(0, 4).every(([x]) => x === 0)).toBe(true);
+  });
+  it('điểm ra hàng, chỗ xuất phát và quanh kho đều thoáng', () => {
+    for (const [x, z] of spots) expect(gap(map, x, z)).toBeGreaterThan(HAUL.apart);
+    for (const t of [0, 1]) {
+      for (let n = 0; n < 4; n++) expect(gap(map, startAt(t, n, 4).x, startAt(t, n, 4).z)).toBeGreaterThan(5);
+      expect(gap(map, depotX(t), 0)).toBeGreaterThan(HAUL.depotR + 10);
+    }
+  });
+  it('khe giữa hai vật cản, và giữa vật cản với rào, rộng ít nhất 14 m', () => {
+    const all = [...posts.map(([x, z, r]) => [x, z, r, r] as const), ...stacks];
+    all.forEach(([x, z, hx, hz], i) => {
+      expect(HAUL.halfZ - Math.abs(z) - hz).toBeGreaterThanOrEqual(14);
+      for (const [a, b, p, q] of all.slice(i + 1)) expect(Math.max(Math.abs(x - a) - hx - p, Math.abs(z - b) - hz - q)).toBeGreaterThanOrEqual(14);
+    });
+  });
+  it('đường của máy lái tới được mọi điểm ra hàng mà không đi xuyên vật cản', () => {
+    for (const team of [0, 1]) for (const [x, z] of spots) {
+      const me = { x: depotX(team), z: 14 };
+      let left = 40;
+      for (; Math.hypot(me.x - x, me.z - z) > 0.6 && left; left--) {
+        const [a, b] = way(map, team, me, x, z);
+        const far = Math.hypot(a - me.x, b - me.z);
+        for (let k = 1; k <= far; k++) expect(gap(map, me.x + ((a - me.x) * k) / far, me.z + ((b - me.z) * k) / far)).toBeGreaterThan(1.2);
+        [me.x, me.z] = [a, b];
+      }
+      expect(left).toBeGreaterThan(0);
     }
   });
 });
@@ -240,7 +289,7 @@ describe('Giao hàng và hết trận', () => {
     const w = field(4);
     // Kiện 0 đợi ra; 4 kiện và 8 xe đứng kín 12 điểm.
     Object.assign(w.haul!.boxes[0]!, { state: WAITING, kind: 1, at: w.tick, spot: -1 });
-    SPOTS.forEach(([x, z], i) => (i < 4 ? Object.assign(w.haul!.boxes[i + 1]!, { x, z, at: w.tick + 1000 }) : put(w, i - 4, x, z)));
+    YARDS.san.spots.forEach(([x, z], i) => (i < 4 ? Object.assign(w.haul!.boxes[i + 1]!, { x, z, at: w.tick + 1000 }) : put(w, i - 4, x, z)));
     run(w, 300);
     expect(w.haul!.boxes[0]).toMatchObject({ state: WAITING, kind: 1, spot: -1 });
     put(w, 0, 80, 50);
@@ -249,7 +298,7 @@ describe('Giao hàng và hết trận', () => {
   });
   it('nằm yên 15 giây thì ra lại ở điểm khác, giữ nguyên loại', () => {
     const w = field();
-    const b = Object.assign(w.haul!.boxes[0]!, { x: SPOTS[4]![0], z: SPOTS[4]![1], kind: 1, spot: 4 });
+    const b = Object.assign(w.haul!.boxes[0]!, { x: YARDS.san.spots[4]![0], z: YARDS.san.spots[4]![1], kind: 1, spot: 4 });
     run(w, HAUL.stale + HAUL.warn + 2);
     expect([b.state, b.kind]).toEqual([LYING, 1]);
     expect(b.spot).not.toBe(4);
@@ -257,24 +306,22 @@ describe('Giao hàng và hết trận', () => {
 });
 
 describe('Cả trận', () => {
-  it('máy đấu máy: số kiện không đổi, không bao giờ hai kiện nặng, đội nào cũng có điểm, không xe nào kẹt', () => {
-    for (const n of [2, 3, 4]) {
-      const w = createWorld(Array.from({ length: 2 * n }, (_, i) => (i < n ? 0 : 1)), 'san');
-      const still = w.cars.map(() => 0);
-      while (!w.haul!.over) {
-        w.cars.forEach((_, i) => think(w, i, 0.1 + ((i * 3) % 8) / 10));
-        run(w);
-        expect(w.haul!.boxes.length).toBe(n + 1);
-        expect(w.haul!.boxes.filter((b) => b.kind).length).toBeLessThan(2);
-        const by = w.haul!.boxes.filter((b) => b.state === CARRIED).map((b) => b.by);
-        expect(new Set(by).size).toBe(by.length);
-        if (w.tick > w.go) w.cars.forEach((c, i) => (still[i] = Math.abs(speedOf(c)) < 2 ? still[i]! + 1 : 0));
-        expect(Math.max(...still)).toBeLessThan(300);
-      }
-      expect(Math.min(...w.haul!.score)).toBeGreaterThan(5);
-      expect(w.haul!.men.reduce((s, m) => s + m.points, 0)).toBe(w.haul!.score[0]! + w.haul!.score[1]!);
-      expect(w.haul!.men.map((m) => m.points)[order(w)[0]!]).toBe(Math.max(...w.haul!.men.map((m) => m.points)));
+  it.each(YARD_IDS.flatMap((map) => [2, 3, 4].map((n) => [map, n] as const)))('máy đấu máy: số kiện không đổi, không bao giờ hai kiện nặng, đội nào cũng có điểm, không xe nào kẹt (%s, mỗi đội %i)', (map, n) => {
+    const w = createWorld(Array.from({ length: 2 * n }, (_, i) => (i < n ? 0 : 1)), map);
+    const still = w.cars.map(() => 0);
+    while (!w.haul!.over) {
+      w.cars.forEach((_, i) => think(w, i, 0.1 + ((i * 3) % 8) / 10));
+      run(w);
+      expect(w.haul!.boxes.length).toBe(n + 1);
+      expect(w.haul!.boxes.filter((b) => b.kind).length).toBeLessThan(2);
+      const by = w.haul!.boxes.filter((b) => b.state === CARRIED).map((b) => b.by);
+      expect(new Set(by).size).toBe(by.length);
+      if (w.tick > w.go) w.cars.forEach((c, i) => (still[i] = Math.abs(speedOf(c)) < 2 ? still[i]! + 1 : 0));
+      expect(Math.max(...still)).toBeLessThan(300);
     }
+    expect(Math.min(...w.haul!.score)).toBeGreaterThan(5);
+    expect(w.haul!.men.reduce((s, m) => s + m.points, 0)).toBe(w.haul!.score[0]! + w.haul!.score[1]!);
+    expect(w.haul!.men.map((m) => m.points)[order(w)[0]!]).toBe(Math.max(...w.haul!.men.map((m) => m.points)));
   });
   it('hai bot cùng đội không nhắm một kiện, tối đa nửa đội đi cản', () => {
     const w = field(4);
@@ -341,7 +388,7 @@ describe('Phòng', () => {
     expect(p.room.seats.map((s) => [s.team, s.kind])).toEqual([[0, 'man'], [0, 'bot'], [1, 'bot'], [1, 'bot']]);
     expect([p.room.map, p.room.mode]).toEqual(['san', 'duo']);
   });
-  it('đổi sang Cargo thì tự đổi kiểu đội, chia đều người vào hai đội, máy lấp chỗ trống lúc bắt đầu', () => {
+  it('đổi sang Tranh hàng thì tự đổi kiểu đội, chia đều người vào hai đội, máy lấp chỗ trống lúc bắt đầu', () => {
     const r = new Room('AAAA', life);
     const [a, b, c] = ['a', 'b', 'c'].map((n) => guest(n)) as [ReturnType<typeof guest>, ReturnType<typeof guest>, ReturnType<typeof guest>];
     r.add(a);
@@ -367,7 +414,7 @@ describe('Phòng', () => {
     r.add(d);
     expect(d.car).toBe(-1);
   });
-  it('tám người đang Đơn lẻ đổi sang Cargo thì thành 4v4 đủ chỗ', () => {
+  it('tám người đang Đơn lẻ đổi sang Tranh hàng thì thành 4v4 đủ chỗ', () => {
     const r = new Room('AAAA', life);
     const all = Array.from({ length: 8 }, (_, i) => guest(String(i)));
     all.forEach((p) => r.add(p));
@@ -402,10 +449,33 @@ describe('Phòng', () => {
     ticks(10);
     expect(r.world!.tick).toBe(10);
   });
+  it('chọn sân: nhớ riêng với bản đồ đua, chỉ chủ phòng đổi được, ngẫu nhiên thì không lặp lại sân vừa chơi', () => {
+    const r = new Room('AAAA', { ...life, rule: 'cargo', map: 'dong' });
+    const [a, b] = [guest('a'), guest('b')];
+    r.add(a);
+    r.add(b);
+    expect(a.room.yard).toBe('san');
+    r.handle(b, { t: 'yard', yard: 'cang' });
+    expect(a.room.yard).toBe('san');
+    r.handle(a, { t: 'yard', yard: 'cang' });
+    expect([b.room.yard, b.room.pick]).toEqual(['cang', 'dong']);
+    r.handle(a, { t: 'start' });
+    expect([a.room.map, r.world!.map]).toEqual(['cang', 'cang']);
+    const again = (): string => {
+      r.world!.cars.forEach((c) => (c.done = 9));
+      r.handle(a, { t: 'start' });
+      return a.room.map;
+    };
+    r.world!.cars.forEach((c) => (c.done = 9));
+    r.handle(a, { t: 'yard', yard: 'any' });
+    expect([again(), again(), again()]).toEqual(['san', 'cang', 'san']);
+  });
   it('tin từ mạng', () => {
     expect(parse('{"t":"ready","n":3}')).toEqual({ t: 'ready', n: 3 });
     expect(parse('{"t":"ready","n":-1}')).toBeNull();
     expect(parse('{"t":"rule","rule":"cargo"}')).toEqual({ t: 'rule', rule: 'cargo' });
     expect(parse('{"t":"map","map":"san"}')).toBeNull();
+    expect(parse('{"t":"yard","yard":"cang"}')).toEqual({ t: 'yard', yard: 'cang' });
+    expect(parse('{"t":"yard","yard":"xuan"}')).toBeNull();
   });
 });
