@@ -539,7 +539,8 @@ function drive(w: World, T: Track, air: Air, slot: number, rank: number): void {
   // Nhảy chuẩn: bấm tăng tốc đúng vạch trước mép vực.
   if (T.def.leap && pressed & BOOST && c.ground && !c.cut && c.flux > 4 && T.gapAhead(c.s) <= TUNE.leapZone) c.leap = w.tick;
 
-  c.boosting = held & BOOST && c.flux > (c.boosting ? 0 : 4) && !c.done ? 1 : 0;
+  // Đang tăng tốc cũng phải đủ Flux cho tick này; so với 0 thì phần tự hồi giữ cho nó chạy mãi.
+  c.boosting = held & BOOST && c.flux > (c.boosting ? TUNE.boostCost * DT : 4) && !c.done ? 1 : 0;
   if (c.boosting) c.flux = Math.max(0, c.flux - TUNE.boostCost * DT);
   const push = c.boosting || c.mini > 0;
   const top = Math.min(TUNE.maxTop, cut?.side ? cut.top : Infinity, (push ? TUNE.boostTop : TUNE.top) + (c.slip ? 2.5 : 0) + Math.min(5, rank) * 0.25 + (c.hook === 2 ? 7 : 0) - (c.slow ? TUNE.slowTop : 0) + extra);

@@ -117,6 +117,25 @@ describe('lái xe', () => {
     expect(speedOf(b.cars[0]!) - speedOf(a.cars[0]!)).toBeGreaterThan(6);
     expect(b.cars[0]!.flux).toBeLessThan(65);
   });
+  it('hết Flux thì tăng tốc phải tắt, đè suốt không lợi hơn nhấp', () => {
+    /** Số tick được tăng tốc trong 10 giây; xe bị đặt lại đoạn thẳng mỗi tick nên Flux chỉ tự hồi. */
+    const boosted = (press: (i: number) => boolean): number => {
+      const w = at(30, 30);
+      const c = w.cars[0]!;
+      let n = 0;
+      for (let i = 0; i < 600; i++) {
+        put(w, 0, 30, speedOf(c));
+        run(w, 1, press(i) ? GAS | BOOST : GAS);
+        n += c.boosting;
+      }
+      return n;
+    };
+    const hold = boosted(() => true);
+    // 30 Flux có sẵn cộng phần tự hồi chỉ đủ chừng 1,6 giây.
+    expect(hold).toBeGreaterThan(60);
+    expect(hold).toBeLessThan(120);
+    expect(Math.abs(hold - boosted((i) => i % 18 < 9))).toBeLessThan(15);
+  });
   it('giữ phanh thì dừng rồi lùi, thả ra lại tự chạy', () => {
     const w = at(60, 30);
     run(w, 55, BRAKE);
